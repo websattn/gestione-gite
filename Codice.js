@@ -626,7 +626,7 @@ function sincronizzaAttivita(nomeAttivita) {
   }
 
   // Step 3: Generazione del Modulo di Iscrizione (se non esiste già)
-  var urlIscrizione = generaModuloIscrizionePerAttivita(nomeAttivita);
+  var urlIscrizione = generaModuloIscrizionePerAttivita(localRowIndex, nomeAttivita);
   if (urlIscrizione) {
     Logger.log("Step 3: Modulo di iscrizione generato con successo.");
   } else {
@@ -1012,8 +1012,19 @@ function aggiornaPermessiFormIscrizione(nomeAttivita) {
  * @param {string} nomeAttivita - Il nome esatto dell'attività.
  * @return {string|null} L'URL del modulo o null.
  */
-function generaModuloIscrizionePerAttivita(nomeAttivita) {
-  // Validazione preliminare del nome dell'attività
+function generaModuloIscrizionePerAttivita(localRowIndex, nomeAttivita) {
+  if (!localRowIndex) return null;
+
+  // 1. Ottiene direttamente il foglio Parametri attivo
+  var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
+  if (!scriptSheet) return null;
+
+  // 2. Ricava il nome dell'attività leggendo la cella della riga nota
+  var colNomeIdx = getLocalColumnIndex(scriptSheet, CONFIG.COL_ATTIVITA || "Nome attività");
+  if (!colNomeIdx || colNomeIdx === -1) return null;
+  
+  var nomeAttivita = scriptSheet.getRange(localRowIndex, colNomeIdx).getValue();
   if (!nomeAttivita || typeof nomeAttivita !== 'string') return null;
   nomeAttivita = nomeAttivita.trim();
 
