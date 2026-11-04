@@ -85,7 +85,7 @@ function calcolaHashRiga(rowValues, numeroAggiornamenti) {
  * @param {boolean} createIfMissing - Se true, crea la riga se non viene trovata.
  * @return {number|null} L'indice di riga (1-based) nel foglio Parametri o null.
  */
-function getOrCreatelocalRow(nomeAttivita, createIfMissing) {
+function getOrCreateLocalRow(nomeAttivita, createIfMissing) {
   if (!nomeAttivita || String(nomeAttivita).trim() === "") return null;
   
   var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
@@ -788,7 +788,7 @@ function sincronizzaAttivita(masterRowIndex) {
   // var rowValues = dataSheet.getRange(masterRowIndex, 1, 1, lastCol).getValues()[0];
 
   // Step 1: Assicura l'esistenza della riga nel foglio Parametri
-  var localRowIndex = getOrCreatelocalRow(nomeAttivita, true);
+  var localRowIndex = getOrCreateLocalRow(nomeAttivita, true);
   if (!localRowIndex) {
     Logger.log("ERRORE CRITICO: Impossibile creare o trovare la riga per l'attività: " + nomeAttivita);
     return;
@@ -1429,7 +1429,7 @@ function sincronizzaEventoCalendario(localRowIndex) {
       Logger.log("Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
     }
   }
-  
+
   if (targetEvent) {
     // AGGIORNA l'evento esistente
     targetEvent.setTitle(titoloEvento);
