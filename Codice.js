@@ -17,6 +17,7 @@ var CONFIG = {
   MASTER_SPREADSHEET_ID: "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8",
   // Nome del foglio nel Master
   MASTER_SHEET_NAME: "Gite domenica",
+  MASTER_MAX_PROLOGUE_LINES: 20,
   
   // Nomi delle cartelle in Google Drive
   ROOT_FOLDER: "V_0.3",
@@ -34,7 +35,10 @@ var CONFIG = {
   BASE_FORM_AGGIORNAMENTI_URL: "https://docs.google.com/forms/d/e/1FAIpQLSeoa7w2ZTAnCOQRgHLPSatqPozoUva3nIGCiXhGHVU20bDoUg/viewform",
   ENTRY_ID_AGGIORNAMENTO: "entry.871749403",
   // ID dello Spreadsheet che raccoglie le risposte del form degli aggiornamenti
-  MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw"
+  MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw",
+
+  // Calendario
+  CALENDAR_ID: "websattn@gmail.com"
 };
 
 // ==========================================
@@ -73,50 +77,212 @@ function calcolaHashRiga(rowValues, numeroAggiornamenti) {
 }
 
 /**
- * Trova o crea la riga nel foglio locale "Parametri" basandosi sul "Nome attività",
- * calcolando dinamicamente la colonna di riferimento dall'intestazione.
+ * Trova o crea una riga nel foglio locale "Parametri" basandosi sul "Nome attività".
+ * Utilizza trovaIndiceRigaAttivita sia per la ricerca locale che per il recupero dati dal Master,
+ * applicando rigorosamente la normalizzazione.
+ * 
+ * @param {string} nomeAttivita - Il nome dell'attività da cercare o creare.
+ * @param {boolean} createIfMissing - Se true, crea la riga se non viene trovata.
+ * @return {number|null} L'indice di riga (1-based) nel foglio Parametri o null.
  */
-function getOrCreatelocalRow(sheet, nomeAttivita, createIfMissing) {
-  var nomeAttivitaCol = getLocalColumnIndex(sheet, CONFIG.COL_NOME_ATTIVITA);
+function getOrCreatelocalRow(nomeAttivita, createIfMissing) {
+  if (!nomeAttivita || String(nomeAttivita).trim() === "") return null;
+  
+  var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
+  if (!sheet) {
+    throw new Error("Foglio locale '" + CONFIG.SHEET_PARAMETRI + "' non trovato.");
+  }
+
+  // Normalizziamo subito il nome in ingresso
+  var nomeNormalizzato = normalizzaStringa(nomeAttivita);
+
+  // 1. Cerca se l'attività esiste già nel foglio locale usando il nome normalizzato
+  var localRowIndex = trovaIndiceRigaAttivita(sheet, nomeNormalizzato);
+  if (localRowIndex !== -1) {
+    return localRowIndex; // Trovata! Restituisce l'indice locale
+  }
+  
+  // 2. Se non esiste e non è permesso crearla, restituisce null
+  if (!createIfMissing) {
+    return null;
+  }
+  
+  // 3. Creazione della nuova riga nel foglio locale dei Parametri
+  var nomeAttivitaCol = getColumnIndex(sheet, CONFIG.COL_NOME_ATTIVITA);
   var lastRow = sheet.getLastRow();
+  var newRow = lastRow + 1;
   
-  if (lastRow < 1) {
-    lastRow = 1;
-  }
+  sheet.getRange(newRow, nomeAttivitaCol).setValue(String(nomeAttivita).trim());
   
-  // FIX: corretto l'intervallo sottraendo correttamente 1 (lastRow - 1)
-  var values = lastRow > 1 ? sheet.getRange(2, nomeAttivitaCol, lastRow - 1, 1).getValues() : [];
-  
-  for (var i = 0; i < values.length; i++) {
-    var cellVal = values[i][0] ? String(values[i][0]).trim() : "";
-    if (cellVal === nomeAttivita) {
-      return i + 2; // Riga trovata (1-based, +2 per l'header)
+  // 4. Popolamento iniziale leggendo dal Master (in sola lettura)
+  try {
+    var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+    var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
+    
+    // Trova la riga corrispondente nel Master senza modificarlo (usando sempre il nome normalizzato)
+    var masterRowIndex = trovaIndiceRigaAttivita(dataSheet, nomeNormalizzato);
+    
+    if (masterRowIndex !== -1) {
+      var colDataName = CONFIG.COL_DATA || "Data";
+      var masterColDataIdx = getColumnIndex(dataSheet, colDataName);
+      var dataValore = dataSheet.getRange(masterRowIndex, masterColDataIdx).getValue();
+      
+      // Imposta la data nel foglio locale sfruttando il setter
+      setParameterByName(newRow, colDataName, dataValore);
+      Logger.log("Data iniziale letta dal Master e impostata per l'attività: " + nomeNormalizzato);
+    } else {
+      Logger.log("Attenzione: l'attività '" + nomeNormalizzato + "' non è stata trovata nel Master durante la creazione locale.");
     }
+  } catch (e) {
+    Logger.log("Errore durante la lettura in sola lettura dal Master per '" + nomeNormalizzato + "': " + e.message);
   }
   
-  if (createIfMissing) {
-    var newRow = lastRow + 1;
-    sheet.getRange(newRow, nomeAttivitaCol).setValue(nomeAttivita);
-    Logger.log("Creata nuova riga nel foglio Parametri per l'attività '" + nomeAttivita + "' alla riga " + newRow);
-    return newRow;
-  }
-  
-  return null;
+  Logger.log("Creata nuova riga nel foglio Parametri per l'attività '" + nomeNormalizzato + "' alla riga " + newRow);
+  return newRow;
 }
 
 /**
- * Ottiene l'indice di una colonna nel foglio "Parametri" (creandola automaticamente se manca).
+ * Cerca dinamicamente la riga di intestazione (scansionando le prime righe del foglio 
+ * alla ricerca di CONFIG.COL_NOME_ATTIVITA) e restituisce l'indice (1-based) della 
+ * colonna richiesta usando la normalizzazione delle stringhe.
+ * Se la riga o la colonna non vengono trovate, lancia un errore bloccante.
+ * 
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet - Il foglio in cui cercare.
+ * @param {string} nomeColonna - Il nome dell'intestazione da cercare.
+ * @return {number} L'indice numerico della colonna (1-based).
  */
-function getLocalColumnIndex(sheet, headerName) {
-  var lastCol = sheet.getLastColumn();
-  var headers = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
-  var idx = headers.indexOf(headerName);
-  
-  if (idx === -1) {
-    idx = headers.length;
-    sheet.getRange(1, idx + 1).setValue(headerName);
+function getColumnIndex(sheet, nomeColonna) {
+  if (!sheet) {
+    throw new Error("Foglio non valido o non specificato durante la ricerca della colonna: " + nomeColonna);
   }
-  return idx + 1; // 1-based index
+
+  var lastRow = sheet.getLastRow();
+  var lastColumn = sheet.getLastColumn();
+  if (lastRow < 1 || lastColumn < 1) {
+    throw new Error("Il foglio '" + sheet.getName() + "' è vuoto.");
+  }
+
+  // 1. Ricerca dinamica della riga di intestazione usando CONFIG.COL_NOME_ATTIVITA come ancora
+  var headerRowIndex = -1;
+  var anchorNorm = normalizzaStringa(CONFIG.COL_NOME_ATTIVITA || "Nome attività");
+
+  // Esaminiamo le prime righe del foglio (es. fino a un massimo di 20 righe per efficienza)
+  var maxRowsToCheck = Math.min(lastRow, CONFIG.MASTER_MAX_PROLOGUE_LINES);
+  var rangeData = sheet.getRange(1, 1, maxRowsToCheck, lastColumn).getValues();
+
+  for (var r = 0; r < rangeData.length; r++) {
+    var rowValues = rangeData[r];
+    for (var c = 0; c < rowValues.length; c++) {
+      if (rowValues[c] && normalizzaStringa(rowValues[c]) === anchorNorm) {
+        headerRowIndex = r + 1; // Trovata! (Indice 1-based della riga)
+        break;
+      }
+    }
+    if (headerRowIndex !== -1) break;
+  }
+
+  if (headerRowIndex === -1) {
+    throw new Error("Impossibile trovare la riga di intestazione (ancora '" + CONFIG.COL_NOME_ATTIVITA + "') nel foglio '" + sheet.getName() + "'.");
+  }
+
+  // 2. Legge le intestazioni dalla riga esatta individuata
+  var headers = sheet.getRange(headerRowIndex, 1, 1, lastColumn).getValues()[0];
+  var nomeCercatoNorm = normalizzaStringa(nomeColonna);
+
+  for (var i = 0; i < headers.length; i++) {
+    var headerText = headers[i] ? String(headers[i]) : "";
+    if (normalizzaStringa(headerText) === nomeCercatoNorm) {
+      return i + 1; // Restituisce l'indice 1-based della colonna
+    }
+  }
+
+  // Se la colonna specifica non esiste in quella riga, blocchiamo con un errore
+  throw new Error("Colonna obbligatoria '" + nomeColonna + "' non trovata nella riga di intestazione del foglio '" + sheet.getName() + "'.");
+}
+
+/**
+ * Legge il valore di una specifica colonna nel foglio Parametri per una data riga,
+ * cercando la colonna dinamicamente tramite il suo nome (intestazione).
+ * 
+ * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
+ * @param {string} columnName - Il nome dell'intestazione della colonna da leggere.
+ * @return {*} Il valore della cella o null in caso di errore.
+ */
+function getParameterByName(localRowIndex, columnName) {
+  if (!localRowIndex || localRowIndex < 2 || !columnName) return null;
+
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
+  if (!sheet) return null;
+
+  var colIndex = getColumnIndex(sheet, columnName);
+  if (!colIndex) return null;
+
+  return sheet.getRange(localRowIndex, colIndex).getValue();
+}
+
+/**
+ * Scrive un valore in una specifica colonna nel foglio Parametri per una data riga,
+ * individuando la colonna dinamicamente tramite il suo nome (intestazione).
+ * 
+ * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
+ * @param {string} columnName - Il nome dell'intestazione della colonna in cui scrivere.
+ * @param {*} value - Il valore da impostare nella cella.
+ */
+function setParameterByName(localRowIndex, columnName, value) {
+  if (!localRowIndex || localRowIndex < 2 || !columnName) return;
+
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
+  if (!sheet) return;
+
+  var colIndex = getColumnIndex(sheet, columnName);
+  if (!colIndex) return;
+
+  sheet.getRange(localRowIndex, colIndex).setValue(value);
+}
+
+/**
+ * ==========================================
+ * 1. TROVA L'INDICE DELLA RIGA PER UN'ATTIVITÀ
+ * ==========================================
+ */ 
+function trovaIndiceRigaAttivita(sheet, nomeAttivita) {
+  var dati = sheet.getDataRange().getValues();
+  var headerRowIndex = -1;
+  var colIndexAttivita = -1;
+  
+  // Trova la riga di intestazione
+  for (var r = 0; r < dati.length; r++) {
+    for (var c = 0; c < dati[r].length; c++) {
+      var valNorm = normalizzaStringa(dati[r][c]);
+      if (valNorm === "nome_attivita" || valNorm === "attivita") {
+        headerRowIndex = r;
+        break;
+      }
+    }
+    if (headerRowIndex !== -1) break;
+  }
+  
+  if (headerRowIndex === -1) throw new Error("Intestazione 'nome_attivita' non trovata nel foglio.");
+  
+  // Trova la colonna del nome attività
+  var headers = dati[headerRowIndex];
+  for (var c = 0; c < headers.length; c++) {
+    if (normalizzaStringa(headers[c]) === "nome_attivita" || normalizzaStringa(headers[c]) === "attivita") {
+      colIndexAttivita = c + 1;
+      break;
+    }
+  }
+  if (colIndexAttivita === -1) colIndexAttivita = 1;
+  
+  // Cerca la riga dell'attività
+  for (var r = headerRowIndex + 1; r < dati.length; r++) {
+    if (normalizzaStringa(dati[r][colIndexAttivita - 1]) === normalizzaStringa(nomeAttivita)) {
+      return r + 1; // 1-based index per Google Sheets
+    }
+  }
+  
+  return -1; // Non trovata
 }
 
 /** 
@@ -203,6 +369,7 @@ function getRowAsDictionary(sheet, nomeAttivita) {
   if (values.length === 0) return null;
   
   // Helper locale per normalizzare le stringhe
+  // DOPPIONE DELLA FUNZIONE DI UTILITA' normalizzaStringa(str) (ma leggermente più furba) 
   var normalizzaChiaveLocale = function(testo) {
     if (!testo) return "";
     return String(testo)
@@ -373,7 +540,7 @@ function applicaDizionarioAutomatico(htmlContent, rowMaster, rowParametri) {
           tagName1.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + "(?:[^<]*(?:<(?!\\/div\\b)[^<]*)*?)*)<\\/div>", "gi");
           
         if (patternDivSicuro.test(htmlContent)) {
-          Logger.log("Sblocco sicuro DIV per la chiave: " + chiaveNorm);
+        // Logger.log("Sblocco sicuro DIV per la chiave: " + chiaveNorm);
           
           htmlContent = htmlContent.replace(patternDivSicuro, function(match, attrApertura, contenutoInterno) {
             var attrPuliti = attrApertura.replace(/\bhidden\b/g, "").replace(/\s+/g, " ");
@@ -580,6 +747,12 @@ function contaAggiornamentiAttivita(param1, param2, param3) {
   }
 }
 
+/**
+* =============================================
+*  FINE FUNZIONI DI UTILITA' GENERICHE
+* =============================================
+*/
+
 // ==========================================
 // ORCHESTRATORE PRINCIPALE
 // ==========================================
@@ -593,24 +766,29 @@ function contaAggiornamentiAttivita(param1, param2, param3) {
  * 5. Generazione Locandina (PDF)
  * @param {string} nomeAttivita - Il nome esatto dell'attività.
  */
-function sincronizzaAttivita(nomeAttivita) {
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') {
-    Logger.log("Sincronizzazione fallita: Nome attività non valido.");
+function sincronizzaAttivita(masterRowIndex) {
+  if (!masterRowIndex || masterRowIndex < 2) return; // Salta l'intestazione o righe non valide
+
+  // 1. Apertura del foglio Master
+  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+  var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME);
+
+  // 2. Individuazione dinamica della colonna del nome attività tramite getColumnIndex
+  var colNomeIdx = getColumnIndex(dataSheet, CONFIG.COL_NOME_ATTIVITA);
+  
+  // 3. Estrazione del nome attività e dei valori dell'intera riga Master
+  var nomeAttivita = dataSheet.getRange(masterRowIndex, colNomeIdx).getValue();
+  if (!nomeAttivita || String(nomeAttivita).trim() === "") {
+    Logger.log("Attivita vuota o non trovata alla riga Master: " + masterRowIndex);
     return;
   }
-  nomeAttivita = nomeAttivita.trim();
+  nomeAttivitaNormalizzato = normalizzaStringa(nomeAttivita);
 
-  Logger.log("=== INIZIO SINCRONIZZAZIONE: " + nomeAttivita + " ===");
-
-  var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
-  if (!scriptSheet) {
-    Logger.log("ERRORE CRITICO: Foglio '" + CONFIG.SHEET_PARAMETRI + "' non trovato.");
-    return;
-  }
+  var lastCol = dataSheet.getLastColumn();
+  // var rowValues = dataSheet.getRange(masterRowIndex, 1, 1, lastCol).getValues()[0];
 
   // Step 1: Assicura l'esistenza della riga nel foglio Parametri
-  var localRowIndex = getOrCreatelocalRow(scriptSheet, nomeAttivita, true);
+  var localRowIndex = getOrCreatelocalRow(nomeAttivita, true);
   if (!localRowIndex) {
     Logger.log("ERRORE CRITICO: Impossibile creare o trovare la riga per l'attività: " + nomeAttivita);
     return;
@@ -620,9 +798,9 @@ function sincronizzaAttivita(nomeAttivita) {
   // (restituisce true se allineati/uguali, false se modificati/diversi)
   var isAllineato = verificaDigestAttivita(nomeAttivita);
   if (isAllineato) {
-    Logger.log("Step 2: Digest allineato. Nessuna modifica rilevata nel Master.");
+    Logger.log("Step 2: Digest allineato. Nessuna modifica nel Master o nuovo aggiornamento.");
   } else {
-    Logger.log("Step 2: Digest disallineato. Rilevate modifiche nel Master!");
+    Logger.log("Step 2: Digest disallineato. Rilevate modifiche nel Master o nuovi aggiornamenti!");
   }
 
   // Step 3: Generazione del Modulo di Iscrizione (se non esiste già)
@@ -634,7 +812,7 @@ function sincronizzaAttivita(nomeAttivita) {
   }
 
   // Step 4: Generazione URL Modulo di Aggiornamento (se non esiste già)
-  var urlAggiornamento = generaURLModuloAggiornamentoPerAttivita(nomeAttivita);
+  var urlAggiornamento = generaURLModuloAggiornamentoPerAttivita(localRowIndex);
   if (urlAggiornamento) {
     Logger.log("Step 4: URL di aggiornamento generato e salvato nei Parametri.");
   } else {
@@ -645,10 +823,10 @@ function sincronizzaAttivita(nomeAttivita) {
   if (!isAllineato) {
     Logger.log("Step 5: Il digest è cambiato, procedo ad aggornare i permessi al modulo di iscrizione e a generare una nuova locandina...");
 
-    // Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
-    aggiornaPermessiEditorForm(nomeAttivita);
+    // Step 5: Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
+    aggiornaPermessiFormIscrizione(nomeAttivita);
 
-    // Ricrea la locandina
+    // Step 6: Ricrea la locandina
     var urlLocandina = generaLocandinaPerAttivita(nomeAttivita);
     if (urlLocandina) {
       Logger.log("Step 5: Locandina generata e Parametri aggiornati con successo.");
@@ -658,6 +836,19 @@ function sincronizzaAttivita(nomeAttivita) {
   } else {
     Logger.log("Step 5: Il digest non è cambiato, generazione locandina saltata.");
   }
+
+    // STEP 7: Sincronizzazione con Google Calendar ---
+    Logger.log("Step 6: Sincronizzazione evento nel Calendario di Google...");
+    try {
+      var eventId = sincronizzaEventoCalendario(localRowIndex);
+      if (eventId) {
+        Logger.log("Step 6: Evento calendar sincronizzato con successo (ID: " + eventId + ").");
+      } else {
+        Logger.log("Step 6: Sincronizzazione calendario saltata o non riuscita.");
+      }
+    } catch (calErr) {
+      Logger.log("❌ Errore critico durante la sincronizzazione del calendario: " + calErr.message);
+    }
 
   Logger.log("=== FINE SINCRONIZZAZIONE: " + nomeAttivita + " ===");
 }
@@ -676,10 +867,10 @@ function sincronizzaAttivita(nomeAttivita) {
 
 
 /**
- * ====================================================
- * FUNZIONI DI SERVIZIO PER generaLocandinaPerAttività
- * ====================================================
- */ 
+ * ========================================================
+ *  FUNZIONI SPECIFICHE PER LA GENERAZIONE DELLA LOCANDINA
+ * ========================================================
+ */
 
 /** 
  * ==========================================
@@ -727,50 +918,6 @@ function compilaESalvaPdfLocandina(rowMaster, rowParametri, nomeFilePdf) {
   
   var pdfFile = targetFolder.createFile(pdfBlob);
   return pdfFile.getUrl();
-}
-
-/**
- * ==========================================
- * 1. TROVA L'INDICE DELLA RIGA PER UN'ATTIVITÀ
- * ==========================================
- */ 
-function trovaIndiceRigaAttivita(sheet, nomeAttivita) {
-  var dati = sheet.getDataRange().getValues();
-  var headerRowIndex = -1;
-  var colIndexAttivita = -1;
-  
-  // Trova la riga di intestazione
-  for (var r = 0; r < dati.length; r++) {
-    for (var c = 0; c < dati[r].length; c++) {
-      var valNorm = normalizzaStringa(dati[r][c]);
-      if (valNorm === "nome_attivita" || valNorm === "attivita") {
-        headerRowIndex = r;
-        break;
-      }
-    }
-    if (headerRowIndex !== -1) break;
-  }
-  
-  if (headerRowIndex === -1) throw new Error("Intestazione 'nome_attivita' non trovata nel foglio.");
-  
-  // Trova la colonna del nome attività
-  var headers = dati[headerRowIndex];
-  for (var c = 0; c < headers.length; c++) {
-    if (normalizzaStringa(headers[c]) === "nome_attivita" || normalizzaStringa(headers[c]) === "attivita") {
-      colIndexAttivita = c + 1;
-      break;
-    }
-  }
-  if (colIndexAttivita === -1) colIndexAttivita = 1;
-  
-  // Cerca la riga dell'attività
-  for (var r = headerRowIndex + 1; r < dati.length; r++) {
-    if (normalizzaStringa(dati[r][colIndexAttivita - 1]) === normalizzaStringa(nomeAttivita)) {
-      return r + 1; // 1-based index per Google Sheets
-    }
-  }
-  
-  return -1; // Non trovata
 }
 
 /**
@@ -933,7 +1080,7 @@ function aggiornaPermessiFormIscrizione(nomeAttivita) {
     var localRowIndex = trovaIndiceRigaAttivita(scriptSheet, nomeAttivita);
     if (!localRowIndex || localRowIndex === -1) return;
 
-    var iscrizioneColIndex = getLocalColumnIndex(scriptSheet, CONFIG.COL_ISCRIZIONE);
+    var iscrizioneColIndex = getColumnIndex(scriptSheet, CONFIG.COL_ISCRIZIONE);
     var formUrl = scriptSheet.getRange(localRowIndex, iscrizioneColIndex).getValue();
     if (!formUrl || typeof formUrl !== 'string' || formUrl.trim() === "") return;
 
@@ -1021,7 +1168,7 @@ function generaModuloIscrizionePerAttivita(localRowIndex, nomeAttivita) {
   if (!scriptSheet) return null;
 
   // 2. Ricava il nome dell'attività leggendo la cella della riga nota
-  var colNomeIdx = getLocalColumnIndex(scriptSheet, CONFIG.COL_ATTIVITA || "Nome attività");
+  var colNomeIdx = getColumnIndex(scriptSheet, CONFIG.COL_ATTIVITA || "Nome attività");
   if (!colNomeIdx || colNomeIdx === -1) return null;
   
   var nomeAttivita = scriptSheet.getRange(localRowIndex, colNomeIdx).getValue();
@@ -1065,7 +1212,7 @@ function generaModuloIscrizionePerAttivita(localRowIndex, nomeAttivita) {
   var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
   if (!scriptSheet) return null;
 
-  var iscrizioneColIndex = getLocalColumnIndex(scriptSheet, CONFIG.COL_ISCRIZIONE);
+  var iscrizioneColIndex = getColumnIndex(scriptSheet, CONFIG.COL_ISCRIZIONE);
   var existingUrl = scriptSheet.getRange(localRowIndex, iscrizioneColIndex).getValue();
   if (existingUrl && String(existingUrl).trim() !== "") return null; // Salta se l'URL esiste già
 
@@ -1102,26 +1249,32 @@ function generaModuloIscrizionePerAttivita(localRowIndex, nomeAttivita) {
 }
 
 /**
- * Genera il link precompilato del Google Form globale per gli aggiornamenti
- * e lo salva nella colonna "Aggiornamenti" del foglio "Parametri".
- * @param {string} nomeAttivita - Il nome esatto dell'attività.
- * @return {string|null} L'URL precompilato o null.
+ * Genera l'URL precompilato per il modulo di aggiornamento dell'attività,
+ * partendo direttamente dall'indice di riga nel foglio locale Parametri.
+ * 
+ * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
+ * @return {string|null} L'URL generato o null.
  */
-function generaURLModuloAggiornamentoPerAttivita(nomeAttivita) {
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') return null;
-  nomeAttivita = nomeAttivita.trim();
+function generaURLModuloAggiornamentoPerAttivita(localRowIndex) {
+  if (!localRowIndex || localRowIndex < 2) return null;
 
+  // 1. Ottiene il foglio Parametri attivo
   var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
   var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
   if (!scriptSheet) return null;
   
-  var localRowIndex = getOrCreatelocalRow(scriptSheet, nomeAttivita, false);
-  if (!localRowIndex) return null;
+  // 2. Ricava il nome dell'attività leggendo la cella della riga nota nel foglio Parametri
+  var colNomeIdx = getColumnIndex(scriptSheet, CONFIG.COL_NOME_ATTIVITA);
+  var nomeAttivita = scriptSheet.getRange(localRowIndex, colNomeIdx).getValue();
+  if (!nomeAttivita || typeof nomeAttivita !== 'string') return null;
+  nomeAttivita = nomeAttivita.trim();
 
-  var aggiornamentiColIndex = getLocalColumnIndex(scriptSheet, CONFIG.COL_AGGIORNAMENTI);
+  // 3. Controlla se l'URL di aggiornamento esiste già
+  var aggiornamentiColIndex = getColumnIndex(scriptSheet, CONFIG.COL_AGGIORNAMENTI);
   var existingUrl = scriptSheet.getRange(localRowIndex, aggiornamentiColIndex).getValue();
   if (existingUrl && String(existingUrl).trim() !== "") return null;
 
+  // 4. Genera e salva l'URL precompilato nel foglio Parametri
   var urlPrecompilato = CONFIG.BASE_FORM_AGGIORNAMENTI_URL + "?" + CONFIG.ENTRY_ID_AGGIORNAMENTO + "=" + encodeURIComponent(nomeAttivita);
   scriptSheet.getRange(localRowIndex, aggiornamentiColIndex).setValue(urlPrecompilato);
   
@@ -1206,18 +1359,140 @@ function getAggiornamentiPerAttivita(nomeAttivita) {
   return aggiornamenti;
 }
 
+/**
+ * Crea o aggiorna un evento nel Calendario di Google per una specifica attività,
+ * basandosi sulla riga del foglio Parametri e sui dati aggiornati del Master.
+ * 
+ * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
+ * @return {string|null} L'ID dell'evento in calendario o null in caso di errore.
+ */
+function sincronizzaEventoCalendario(localRowIndex) {
+  if (!localRowIndex || localRowIndex < 2) return null;
+
+  // 1. Ricava il nome dell'attività dalla riga Parametri usando il nostro getter
+  var nomeAttivita = getParameterByName(localRowIndex, CONFIG.COL_NOME_ATTIVITA || CONFIG.COL_ATTIVITA || "Nome attività");
+  if (!nomeAttivita) return null;
+  nomeAttivita = String(nomeAttivita).trim();
+
+  // 2. Recupera i dati completi dal Master (in sola lettura)
+  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+  var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
+  var d = getRowAsDictionary(dataSheet, nomeAttivita);
+  if (!d) return null;
+
+  // Estrai i campi chiave
+  // Estrai i campi chiave usando le chiavi normalizzate del dizionario
+  var titoloEvento = "Escursione: " + nomeAttivita;
+  
+  // Chiavi normalizzate basate sui nomi reali del Master
+  var descrizioneMaster = d[normalizzaStringa("Descrizione in breve")] || "Nessuna descrizione disponibile.";
+  var luogo = d[normalizzaStringa("Catena / Luogo")] || ""; // con fallback sicuro se serve
+  var data = d[normalizzaStringa("Data")];
+
+  // Controllo rigoroso: la data DEVE esistere nel Master, nessun fallback silenzioso a oggi
+  if (!data) {
+    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
+  }
+
+  if (! (data instanceof Date)) {
+    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
+  }
+
+  // 3. Recupera i link utili dal foglio Parametri tramite getParameterByName
+  var urlIscrizione = getParameterByName(localRowIndex, CONFIG.COL_ISCRIZIONE) || "";
+  var urlLocandina = getParameterByName(localRowIndex, CONFIG.COL_LOCANDINA || "Locandina") || "";
+
+  // 4. Costruisci la descrizione ricca per l'utente
+  var descrizioneEvento = descrizioneMaster + "\n\n" +
+    "----------------------------------------\n" +
+    (urlLocandina ? "📄 Visualizza Locandina: " + urlLocandina + "\n" : "") +
+    (urlIscrizione ? "📝 Modulo di Iscrizione: " + urlIscrizione + "\n" : "") +
+    "----------------------------------------";
+
+  // 5. Gestione dell'ID Evento nel foglio Parametri
+  var colCalendarioName = CONFIG.COL_CALENDAR_ID || CONFIG.COL_CALENDARIO || "Calendario";
+  var eventId = getParameterByName(localRowIndex, colCalendarioName);
+  
+  // Apri il calendario configurato
+     var calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
+  // var calendar=CalendarApp.getDefaultCalendar()
+  if (!calendar) {
+    Logger.log("Calendario non trovato o non accessibile: " + calendarId);
+    return null;
+  }
+
+  var targetEvent = null;
+  if (eventId && String(eventId).trim() !== "") {
+    try {
+      targetEvent = calendar.getEventById(String(eventId).trim());
+    } catch (e) {
+      Logger.log("Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
+    }
+  }
+  
+  if (targetEvent) {
+    // AGGIORNA l'evento esistente
+    targetEvent.setTitle(titoloEvento);
+    targetEvent.setDescription(descrizioneEvento);
+    if (luogo) targetEvent.setLocation(luogo);
+    /**
+     * Variante per impostare una durata di due ore
+     * var DUE_ORE_MS = 2 * 60 * 60 * 1000;
+     * targetEvent.setTime(data, new Date(data.getTime() + DUE_ORE_MS));
+     */
+    targetEvent.setAllDayDate(data); 
+    
+    Logger.log("Evento calendario aggiornato per: " + nomeAttivita);
+    eventoFinal = targetEvent;
+
+  } else {
+    // CREA un nuovo evento
+    var dataFine = new Date(data.getTime() + DUE_ORE_MS);
+    
+    var nuovoEvento = calendar.createEvent(titoloEvento, data, dataFine, {
+      description: descrizioneEvento,
+      location: luogo
+    });
+
+    // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
+    setParameterByName(localRowIndex, colCalendarioName, nuovoEvento.getId());
+    
+    Logger.log("Nuovo evento calendario creato per: " + nomeAttivita);
+    eventoFinal = nuovoEvento;
+  }
+
+  // 6. Stampa riassuntiva dei dettagli finali dell'evento sul calendario
+  if (eventoFinal) {
+    Logger.log("========================================");
+    Logger.log("📋 DETTAGLI EVENTO NEL CALENDARIO:");
+    Logger.log("📌 Titolo: " + eventoFinal.getTitle());
+    Logger.log("📅 Inizio: " + eventoFinal.getStartTime());
+    Logger.log("📅 Fine:   " + eventoFinal.getEndTime());
+    Logger.log("📍 Luogo:  " + eventoFinal.getLocation());
+    Logger.log("📝 Descrizione:\n" + eventoFinal.getDescription());
+    Logger.log("🆔 ID Evento: " + eventoFinal.getId());
+    Logger.log("========================================");
+    
+    return eventoFinal.getId();
+  }
+
+  return null;
+}
+
 // ==========================================
 // FUNZIONI DI TEST
 // ==========================================
 
  var attivitaDaTestare = "Malga Primaluna di Sopra";
+ // var indiceDaTestare = 19;
+ var indiceDaTestare = 21;
 // var attivitaDaTestare = "Escursione lungo il trodo delle Malghe";
 // var attivitaDaTestare = "Colle Largo - Breitbichl";
 // var attivitaDaTestare = "Tramonto e tortel sul Roen";
 // var attivitaDaTestare = "Croda Rossa Rote Wand";
 
 function testSincronizza() {
-  sincronizzaAttivita(attivitaDaTestare);
+  sincronizzaAttivita(indiceDaTestare);
   Logger.log("=== TEST SINCRONIZZAZIONE COMPLETATO ===");
 }
 
@@ -1306,6 +1581,7 @@ function testInviaEmailCompendio() {
   Logger.log("TEST EMAIL COMPLETATO");
   Logger.log("==========================================");
 }
+
 /**
  * Funzione di test per verificare l'aggiornamento e la pulizia dei permessi 
  * del Form di iscrizione e del foglio risposte per l'attività specificata 
@@ -1367,4 +1643,57 @@ function testContaAggiornamentiAttivita() {
   Logger.log("==========================================");
   Logger.log("TEST CONTO AGGIORNAMENTI COMPLETATO");
   Logger.log("==========================================");
+}
+
+/**
+ * Funzione di test focalizzata esclusivamente sulla sincronizzazione del calendario,
+ * partendo direttamente da una riga nota del foglio locale Parametri.
+ */
+function testSincronizzaCalendario() {
+  // Scegli l'indice della riga nel foglio Parametri da testare (es. riga 2, 3, ecc.)
+  var localRowIndexTest = 7; 
+
+  Logger.log("=== INIZIO TEST CALENDARIO ===");
+  Logger.log("Test in corso sulla riga Parametri n. " + localRowIndexTest);
+
+  try {
+    // 1. Verifica preliminare che il foglio Parametri esista e contenga dati a quella riga
+    var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+    var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
+    if (!scriptSheet) {
+      Logger.log("❌ Test fallito: Il foglio Parametri '" + CONFIG.SHEET_PARAMETRI + "' non esiste.");
+      return;
+    }
+
+    var lastRow = scriptSheet.getLastRow();
+    if (localRowIndexTest > lastRow) {
+      Logger.log("❌ Test fallito: La riga " + localRowIndexTest + " non esiste nel foglio Parametri (ultima riga: " + lastRow + ").");
+      return;
+    }
+
+    // Mostra il nome dell'attività associato a quella riga per controllo
+    var nomeAttivita = getParameterByName(localRowIndexTest, CONFIG.COL_NOME_ATTIVITA || CONFIG.COL_ATTIVITA || "Nome attività");
+    Logger.log("📋 Attività trovata alla riga " + localRowIndexTest + ": '" + (nomeAttivita || "Senza nome") + "'");
+
+    if (!nomeAttivita) {
+      Logger.log("⚠️ Attenzione: La riga selezionata non ha un nome attività valido. Il test potrebbe fallire.");
+    }
+
+    // 2. Esecuzione della funzione di sincronizzazione calendario
+    Logger.log("Avvio sincronizzazione evento calendario...");
+    var eventId = sincronizzaEventoCalendario(localRowIndexTest);
+
+    if (eventId) {
+      Logger.log("✅ Test completato con successo!");
+      Logger.log("🆔 ID dell'evento Google Calendar associato/aggiornato: " + eventId);
+    } else {
+      Logger.log("⚠️ La funzione ha restituito null. Controlla i log precedenti per eventuali errori (es. dati Master mancanti o calendario non accessibile).");
+    }
+
+  } catch (e) {
+    Logger.log("❌ Errore critico durante il test del calendario: " + e.message);
+    Logger.log("Stack trace: " + e.stack);
+  }
+
+  Logger.log("=== FINE TEST CALENDARIO ===");
 }
