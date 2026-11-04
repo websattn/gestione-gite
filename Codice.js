@@ -314,7 +314,7 @@ function verificaDigestAttivita(nomeAttivita) {
 
   // 3. Calcolo dell'hash attuale dalla riga del Master
   var rowValuesMaster = sheetMaster.getRange(rigaMasterIndex, 1, 1, sheetMaster.getLastColumn()).getValues()[0];
-  var numAggiornamenti = contaAggiornamentiAttivita(nomeAttivita);
+  var numAggiornamenti = getAggiornamentiPerAttivita(nomeAttivita).length;
   var hashAttuale = calcolaHashRiga(rowValuesMaster, numAggiornamenti);
 
   // 4. Individuazione della colonna "Digest" nel foglio Parametri e lettura del valore salvato
@@ -681,73 +681,6 @@ function inviaEmailCompendioAttivita(nomeAttivita) {
 }
 
 /**
- * Conta il numero di aggiornamenti per una specifica attività leggendo 
- * direttamente dal Google Sheet centralizzato delle risposte (CONFIG.MASTER_RISPOSTE_AGG_ID).
- * Supporta in modo flessibile sia la chiamata diretta con il nome attività 
- * sia la firma precedente con i parametri locali.
- */
-function contaAggiornamentiAttivita(param1, param2, param3) {
-  // Gestisce la compatibilità con eventuali firme precedenti (scriptSheet, localRowIndex, nomeAttivita) 
-  // o una chiamata diretta (nomeAttivita)
-  var nomeAttivita = "";
-  if (typeof param1 === 'string' && !param3) {
-    nomeAttivita = param1;
-  } else if (param3) {
-    nomeAttivita = param3;
-  }
-
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') return 0;
-  nomeAttivita = nomeAttivita.trim();
-
-  try {
-    if (!CONFIG.MASTER_RISPOSTE_AGG_ID) {
-      Logger.log("ERRORE: CONFIG.MASTER_RISPOSTE_AGG_ID non è definito nelle configurazioni.");
-      return 0;
-    }
-
-    // 1. Apre direttamente il Google Sheet centralizzato delle risposte
-    var ss = SpreadsheetApp.openById(CONFIG.MASTER_RISPOSTE_AGG_ID);
-    var sheet = ss.getSheets()[0]; // Il foglio delle risposte del form
-    var data = sheet.getDataRange().getValues();
-    
-    if (data.length <= 1) return 0; // Solo intestazione o foglio vuoto
-
-    // 2. Trova l'indice della colonna "Nome attività" tra le intestazioni
-    var headers = data[0];
-    var nomeAttivitaIdx = -1;
-    
-    for (var i = 0; i < headers.length; i++) {
-      if (normalizzaStringa(headers[i]) === "nome_attivita") {
-        nomeAttivitaIdx = i;
-        break;
-      }
-    }
-
-    if (nomeAttivitaIdx === -1) {
-      Logger.log("Colonna 'Nome attività' non trovata nel foglio centrale degli aggiornamenti.");
-      return 0;
-    }
-
-    // 3. Conta le righe che corrispondono all'attività
-    var count = 0;
-    var nomeAttivitaNorm = normalizzaStringa(nomeAttivita);
-    
-    for (var r = 1; r < data.length; r++) {
-      var valoreCella = String(data[r][nomeAttivitaIdx]);
-      if (normalizzaStringa(valoreCella) === nomeAttivitaNorm) {
-        count++;
-      }
-    }
-
-    return count;
-
-  } catch (err) {
-    Logger.log("Errore nel conteggio centralizzato degli aggiornamenti per '" + nomeAttivita + "': " + err.message);
-    return 0;
-  }
-}
-
-/**
 * =============================================
 *  FINE FUNZIONI DI UTILITA' GENERICHE
 * =============================================
@@ -966,7 +899,7 @@ function ricalcolaEScriviDigestMasterParametri(sheetParametri, targetRowIndex, n
   
   if (masterTargetRowIndex !== -1) {
     var rowValuesMaster = sheetMaster.getRange(masterTargetRowIndex, 1, 1, sheetMaster.getLastColumn()).getValues()[0];
-    var numAggiornamenti = contaAggiornamentiAttivita(nomeAttivita);
+    var numAggiornamenti = getAggiornamentiPerAttivita(nomeAttivita).length;
     var nuovoDigest = calcolaHashRiga(rowValuesMaster,numAggiornamenti);
     
     sheetParametri.getRange(targetRowIndex, colIndexDigestParametri).setValue(nuovoDigest);
@@ -1297,15 +1230,10 @@ function getAggiornamentiPerAttivita(nomeAttivita) {
   nomeAttivita = nomeAttivita.trim();
 
   try {
-    // Apre il file delle risposte tramite ID definito in CONFIG
-    if (!CONFIG.MASTER_RISPOSTE_AGG_ID || CONFIG.MASTER_RISPOSTE_AGG_ID.indexOf("INSERISCI") !== -1) {
-      Logger.log("ERRORE: MASTER_RISPOSTE_AGG_ID non è stato configurato correttamente in CONFIG.");
-      return aggiornamenti;
-    }
-    
-    var spreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_RISPOSTE_AGG_ID);
-    var sheet = spreadsheet.getSheetByName("Risposte");
-    
+    // Apre lo spreadsheet attivo corrente e seleziona il foglio locale degli aggiornamenti
+    var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = spreadsheet.getSheetByName("Aggiornamenti");
+
     if (!sheet) {
       Logger.log("ERRORE: La scheda 'Risposte' non è stata trovata nel file delle risposte.");
       return aggiornamenti;
@@ -1447,13 +1375,18 @@ function sincronizzaEventoCalendario(localRowIndex) {
 
   } else {
     // CREA un nuovo evento
-    var dataFine = new Date(data.getTime() + DUE_ORE_MS);
-    
-    var nuovoEvento = calendar.createEvent(titoloEvento, data, dataFine, {
-      description: descrizioneEvento,
-      location: luogo
-    });
-
+    /**
+     * var dataFine = new Date(data.getTime() + DUE_ORE_MS);
+     *
+     * var nuovoEvento = calendar.createEvent(titoloEvento, data, dataFine, {
+     * description: descrizioneEvento,
+     * location: luogo
+     * });
+     */
+    var nuovoEvento = calendar.createAllDayEvent(titoloEvento, data);
+    nuovoEvento.setTitle(titoloEvento);
+    nuovoEvento.setDescription(descrizioneEvento);
+    if (luogo) nuovoEvento.setLocation(luogo);
     // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
     setParameterByName(localRowIndex, colCalendarioName, nuovoEvento.getId());
     
@@ -1483,9 +1416,9 @@ function sincronizzaEventoCalendario(localRowIndex) {
 // FUNZIONI DI TEST
 // ==========================================
 
- var attivitaDaTestare = "Malga Primaluna di Sopra";
- // var indiceDaTestare = 19;
- var indiceDaTestare = 21;
+ //var attivitaDaTestare = "Malga Primaluna di Sopra";
+ var indiceDaTestare = 19;
+ // var indiceDaTestare = 21;
 // var attivitaDaTestare = "Escursione lungo il trodo delle Malghe";
 // var attivitaDaTestare = "Colle Largo - Breitbichl";
 // var attivitaDaTestare = "Tramonto e tortel sul Roen";
@@ -1603,45 +1536,6 @@ function testAggiornaPermessiFormIscrizione() {
   
   Logger.log("==========================================");
   Logger.log("TEST PERMESSI COMPLETATO");
-  Logger.log("==========================================");
-}
-
-/**
- * Funzione di test per verificare il corretto conteggio degli aggiornamenti 
- * nel Google Sheet centralizzato per l'attività definita in 'attivitaDaTestare'.
- */
-function testContaAggiornamentiAttivita() {
-  // Verifica che la variabile globale sia definita
-  if (typeof attivitaDaTestare === 'undefined' || !attivitaDaTestare) {
-    Logger.log("ERRORE: La variabile globale 'attivitaDaTestare' non è definita o è vuota.");
-    return;
-  }
-  
-  Logger.log("==========================================");
-  Logger.log("INIZIO TEST CONTO AGGIORNAMENTI PER: " + attivitaDaTestare);
-  Logger.log("==========================================");
-
-  // Apertura del foglio Parametri locale
-  var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
-  if (!scriptSheet) {
-    Logger.log("ERRORE: Foglio parametri '" + CONFIG.SHEET_PARAMETRI + "' non trovato.");
-    return;
-  }
-
-  // Individuazione della riga dell'attività
-  var localRowIndex = trovaIndiceRigaAttivita(scriptSheet, attivitaDaTestare);
-  if (!localRowIndex || localRowIndex === -1) {
-    Logger.log("ERRORE: Riga non trovata nel foglio Parametri per l'attività: " + attivitaDaTestare);
-    return;
-  }
-
-  // Esecuzione del conteggio
-  var numeroAggiornamenti = contaAggiornamentiAttivita(scriptSheet, localRowIndex, attivitaDaTestare);
-  
-  Logger.log("Risultato: Trovati " + numeroAggiornamenti + " aggiornamenti per l'attività '" + attivitaDaTestare + "'.");
-  Logger.log("==========================================");
-  Logger.log("TEST CONTO AGGIORNAMENTI COMPLETATO");
   Logger.log("==========================================");
 }
 
