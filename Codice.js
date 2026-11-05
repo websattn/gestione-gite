@@ -1,7 +1,7 @@
 // ==========================================
 // CONFIGURAZIONE E COSTANTI GLOBALI
 // ==========================================
-var MASTER_SPREADSHEET_ID = "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8";
+// var MASTER_SPREADSHEET_ID = "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8";
 
 var CONFIG = {
   // Nomi di fogli e colonne locali ("Parametri")
@@ -14,9 +14,10 @@ var CONFIG = {
   COL_LOCANDINA: "Locandina",
   
   // Id spreadsheet master
-  MASTER_SPREADSHEET_ID: "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8",
+  // MASTER_SPREADSHEET_ID: "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8",
+  MASTER_SPREADSHEET_ID: "1puJFf48GYcLA_m3367Op7O7nc6ya4AejCZ9d4M9viC8",
   // Nome del foglio nel Master
-  MASTER_SHEET_NAME: "Gite domenica",
+  MASTER_SHEET_NAME: "Gite",
   MASTER_MAX_PROLOGUE_LINES: 20,
   
   // Nomi delle cartelle in Google Drive
@@ -35,7 +36,7 @@ var CONFIG = {
   BASE_FORM_AGGIORNAMENTI_URL: "https://docs.google.com/forms/d/e/1FAIpQLSeoa7w2ZTAnCOQRgHLPSatqPozoUva3nIGCiXhGHVU20bDoUg/viewform",
   ENTRY_ID_AGGIORNAMENTO: "entry.871749403",
   // ID dello Spreadsheet che raccoglie le risposte del form degli aggiornamenti
-  MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw",
+  // MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw",
 
   // Calendario
   CALENDAR_ID: "websattn@gmail.com"
@@ -117,15 +118,14 @@ function getOrCreateLocalRow(nomeAttivita, createIfMissing) {
   
   // 4. Popolamento iniziale leggendo dal Master (in sola lettura)
   try {
-    var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+    var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
     var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
     
     // Trova la riga corrispondente nel Master senza modificarlo (usando sempre il nome normalizzato)
     var masterRowIndex = trovaIndiceRigaAttivita(dataSheet, nomeNormalizzato);
     
     if (masterRowIndex !== -1) {
-      var colDataName = CONFIG.COL_DATA || "Data";
-      var masterColDataIdx = getColumnIndex(dataSheet, colDataName);
+      var masterColDataIdx = getColumnIndex(dataSheet, CONFIG.COL_DATA);
       var dataValore = dataSheet.getRange(masterRowIndex, masterColDataIdx).getValue();
       
       // Imposta la data nel foglio locale sfruttando il setter
@@ -703,7 +703,7 @@ function sincronizzaAttivita(masterRowIndex) {
   if (!masterRowIndex || masterRowIndex < 2) return; // Salta l'intestazione o righe non valide
 
   // 1. Apertura del foglio Master
-  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+  var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
   var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME);
 
   // 2. Individuazione dinamica della colonna del nome attività tramite getColumnIndex
@@ -717,7 +717,7 @@ function sincronizzaAttivita(masterRowIndex) {
   }
   nomeAttivitaNormalizzato = normalizzaStringa(nomeAttivita);
 
-  var lastCol = dataSheet.getLastColumn();
+  // var lastCol = dataSheet.getLastColumn();
   // var rowValues = dataSheet.getRange(masterRowIndex, 1, 1, lastCol).getValues()[0];
 
   // Step 1: Assicura l'esistenza della riga nel foglio Parametri
@@ -766,9 +766,6 @@ function sincronizzaAttivita(masterRowIndex) {
     } else {
       Logger.log("Step 5: Errore durante la generazione della locandina.");
     }
-  } else {
-    Logger.log("Step 5: Il digest non è cambiato, generazione locandina saltata.");
-  }
 
     // STEP 7: Sincronizzazione con Google Calendar ---
     Logger.log("Step 6: Sincronizzazione evento nel Calendario di Google...");
@@ -782,6 +779,12 @@ function sincronizzaAttivita(masterRowIndex) {
     } catch (calErr) {
       Logger.log("❌ Errore critico durante la sincronizzazione del calendario: " + calErr.message);
     }
+
+  } else {
+    Logger.log("Step 5: Il digest non è cambiato, generazione locandina saltata.");
+  }
+
+    
 
   Logger.log("=== FINE SINCRONIZZAZIONE: " + nomeAttivita + " ===");
 }
@@ -985,7 +988,7 @@ function aggiornaPermessiFormIscrizione(nomeAttivita) {
 
   try {
     // 1. Legge il Master per trovare il proponente
-    var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+    var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
     var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
     var d = getRowAsDictionary(dataSheet, nomeAttivita);
     if (!d) {
@@ -1118,7 +1121,7 @@ function generaModuloIscrizionePerAttivita(localRowIndex, nomeAttivita) {
   var moduliFolder = moduliFolders.hasNext() ? moduliFolders.next() : rootFolder.createFolder(CONFIG.SUB_MODULI);
   
   // 2. Sfruttiamo il servizio di utilità per aprire il Master e ottenere la riga come dizionario
-  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+  var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
   var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
   
   // Funzione di servizio esistente che mappa intestazioni e valori della riga
@@ -1303,7 +1306,7 @@ function sincronizzaEventoCalendario(localRowIndex) {
   nomeAttivita = String(nomeAttivita).trim();
 
   // 2. Recupera i dati completi dal Master (in sola lettura)
-  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SPREADSHEET_ID);
+  var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
   var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
   var d = getRowAsDictionary(dataSheet, nomeAttivita);
   if (!d) return null;
@@ -1417,7 +1420,7 @@ function sincronizzaEventoCalendario(localRowIndex) {
 // ==========================================
 
  //var attivitaDaTestare = "Malga Primaluna di Sopra";
- var indiceDaTestare = 19;
+ var indiceDaTestare = 22;
  // var indiceDaTestare = 21;
 // var attivitaDaTestare = "Escursione lungo il trodo delle Malghe";
 // var attivitaDaTestare = "Colle Largo - Breitbichl";
