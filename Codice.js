@@ -791,7 +791,7 @@ function sincronizzaAttivita(masterRowIndex) {
     Logger.log("Step 5: Il digest è cambiato, procedo ad aggornare i permessi al modulo di iscrizione e a generare una nuova locandina...");
 
     // Step 5: Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
-    //aggiornaPermessiFormIscrizione(nomeAttivita);
+    aggiornaFormIscrizione(ctx, parameterRowIndex);
 
     // Step 6: Ricrea la locandina
     var urlLocandina = generaLocandina(ctx, parameterRowIndex);
@@ -802,7 +802,7 @@ function sincronizzaAttivita(masterRowIndex) {
     }
 
   // B. Ricalcola il digest dal Master e lo aggiorna su Parametri (COMMIT)
-  ricalcolaEScriviDigestMasterParametri(ctx, parameterRowIndex); 
+    aggiornaDigest(ctx, parameterRowIndex); 
 
     // STEP 7: Sincronizzazione con Google Calendar ---
     Logger.log("Step 6: Sincronizzazione evento nel Calendario di Google...");
@@ -895,7 +895,7 @@ function scriviUrlLocandina(sheetParametri, targetRowIndex, pdfUrl) {
  * Questa funzione realizza il "commit" di un aggiornamento e deve essere 
  * l'ultima nel ramo di aggiornamento
  */ 
-function ricalcolaEScriviDigestMasterParametri(ctx, parameterRowIndex) {
+function aggiornaDigest(ctx, parameterRowIndex) {
    var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
 
   // Aggiungo gli aggiornamenti ai valori della riga del master
@@ -919,112 +919,99 @@ function ricalcolaEScriviDigestMasterParametri(ctx, parameterRowIndex) {
  * delle risposte associato, rimuovendo i permessi ai vecchi proponenti e assegnandoli
  * esclusivamente al proponente letto rigorosamente dalla colonna "proposto_da" del Master.
  */
-function aggiornaPermessiFormIscrizione(nomeAttivita) {
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') return;
-  nomeAttivita = nomeAttivita.trim();
+function aggiornaFormIscrizione(ctx, parameterRowIndex) {
+  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
+ 
+  // 2. Legge il foglio Parametri per recuperare l'URL del modulo di iscrizione
+  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
+  var urlIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
 
-  try {
-    // 1. Legge il Master per trovare il proponente
-    var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
-    var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
-    var d = getRowAsDictionaryByName(dataSheet, nomeAttivita);
-    if (!d) {
-      Logger.log("Attività non trovata nel foglio Master: " + nomeAttivita);
-      return;
-    }
-
-    var emailProponenteCorrente = "";
-    for (var key in d) {
-      if (normalizzaStringa(key) === "proposto_da") {
-        emailProponenteCorrente = String(d[key]).trim().toLowerCase();
-        break;
-      }
-    }
-
-    if (!emailProponenteCorrente || emailProponenteCorrente.indexOf('@') === -1) {
-      throw new Error("Colonna 'proposto_da' mancante, vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
-    }
-
-    // 2. Legge il foglio Parametri per recuperare l'URL del modulo di iscrizione
-    var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-    var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
-    if (!scriptSheet) return;
-
-    var localRowIndex = trovaIndiceRigaAttivita(scriptSheet, nomeAttivita);
-    if (!localRowIndex || localRowIndex === -1) return;
-
-    var iscrizioneColIndex = getColumnIndex(scriptSheet, CONFIG.COL_ISCRIZIONE);
-    var formUrl = scriptSheet.getRange(localRowIndex, iscrizioneColIndex).getValue();
-    if (!formUrl || typeof formUrl !== 'string' || formUrl.trim() === "") return;
-
-    // 3. Estrae l'ID del Form dall'URL
-    var match = formUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
-    if (!match || !match[1]) {
-      Logger.log("Impossibile estrarre l'ID del form dall'URL: " + formUrl);
-      return;
-    }
-    var formId = match[1];
-
-    var utenteEsecutore = Session.getActiveUser().getEmail().toLowerCase();
-
-    // ==========================================
-    // 4. GESTIONE PERMESSI GOOGLE FORM
-    // ==========================================
-    var formFile = DriveApp.getFileById(formId);
-    var proprietarioForm = formFile.getOwner().getEmail().toLowerCase();
-
-    var editorFormAttuali = formFile.getEditors();
-    for (var i = 0; i < editorFormAttuali.length; i++) {
-      var emailEditor = editorFormAttuali[i].getEmail().toLowerCase();
-      if (emailEditor !== proprietarioForm && emailEditor !== utenteEsecutore && emailEditor !== emailProponenteCorrente) {
-        try {
-          formFile.removeEditor(emailEditor);
-          Logger.log("Form - Rimosso permesso di editor precedente a: " + emailEditor);
-        } catch (errRem) {
-          Logger.log("Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
-        }
-      }
-    }
-
-    if (emailProponenteCorrente !== proprietarioForm && emailProponenteCorrente !== utenteEsecutore) {
-      formFile.addEditor(emailProponenteCorrente);
-      Logger.log("Form - Permessi di Editor assegnati al proponente: " + emailProponenteCorrente);
-    }
-
-    // ==========================================
-    // 5. GESTIONE PERMESSI GOOGLE SHEET RISPOSTE
-    // ==========================================
-    var form = FormApp.openById(formId);
-    var responseSheetId = form.getDestinationId();
-
-    if (responseSheetId) {
-      var sheetFile = DriveApp.getFileById(responseSheetId);
-      var proprietarioSheet = sheetFile.getOwner().getEmail().toLowerCase();
-
-      var editorSheetAttuali = sheetFile.getEditors();
-      for (var j = 0; j < editorSheetAttuali.length; j++) {
-        var emailEditorSheet = editorSheetAttuali[j].getEmail().toLowerCase();
-        if (emailEditorSheet !== proprietarioSheet && emailEditorSheet !== utenteEsecutore && emailEditorSheet !== emailProponenteCorrente) {
-          try {
-            sheetFile.removeEditor(emailEditorSheet);
-            Logger.log("Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
-          } catch (errRemSheet) {
-            Logger.log("Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
-          }
-        }
-      }
-
-      if (emailProponenteCorrente !== proprietarioSheet && emailProponenteCorrente !== utenteEsecutore) {
-        sheetFile.addEditor(emailProponenteCorrente);
-        Logger.log("Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailProponenteCorrente);
-      }
-    } else {
-      Logger.log("Nessun Google Sheet di destinazione collegato trovato per il form: " + formId);
-    }
-
-  } catch (err) {
-    Logger.log("ERRORE durante la gestione dei permessi (Form e Sheet) per '" + nomeAttivita + "': " + err.message);
+  // 3. Estrae l'ID del Form dall'URL
+  var match = urlIscrizione.match(/\/d\/([a-zA-Z0-9-_]+)/);
+  if (!match || !match[1]) {
+    Logger.log("Impossibile estrarre l'ID del form dall'URL: " + urlIscrizione);
+    return;
   }
+  var idModuloIscrizioni = match[1];
+
+  // Accede al modulo delle iscrizioni
+  var fileModuloIscrizione = DriveApp.getFileById(idModuloIscrizioni);
+
+  // Riemposta i diritti di accesso con 
+  //   - il proprietario dello script
+  //   - l'utente indicato come proponente, perchè deve poter aprire le iscrizioni
+
+  // Trova gli utenti da mantenere abilitati
+  var utenteEsecutore = Session.getActiveUser().getEmail().toLowerCase();
+  var proprietarioForm = fileModuloIscrizione.getOwner().getEmail().toLowerCase();
+  // Rimuove dalla lista degli editori tutti gli altri
+  var editorFormAttuali = fileModuloIscrizione.getEditors();
+  for (var i = 0; i < editorFormAttuali.length; i++) {
+    var emailEditor = editorFormAttuali[i].getEmail().toLowerCase();
+    if (emailEditor !== proprietarioForm && emailEditor !== utenteEsecutore) {
+      try {
+        fileModuloIscrizione.removeEditor(emailEditor);
+        Logger.log("Form - Rimosso permesso di editor precedente a: " + emailEditor);
+      } catch (errRem) {
+        Logger.log("Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
+      }
+    }
+  }
+
+  // Legge il Master per trovare il proponente (o la sua email)
+  var masterRow = getRowAsDictionaryByName(ctx.sheetMaster, normalizzaStringa(nomeAttivita));
+  var referente = masterRow.content[normalizzaStringa(CONFIG.COL_PROPONENTE)];
+  var emailReferente = "";
+  if (!referente || referente.indexOf('@') === -1) {
+    Logger.log("Colonna 'proposto_da' vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
+  } else {
+    emailReferente = referente;
+    fileModuloIscrizione.addEditor(emailReferente);
+    Logger.log("Form - Permessi di Editor assegnati a: " + emailReferente);
+  }
+
+  // ==========================================
+  // 5. GESTIONE PERMESSI GOOGLE SHEET RISPOSTE
+  // ==========================================
+  var form = FormApp.openById(idModuloIscrizioni);
+  var responseSheetId = form.getDestinationId();
+
+  if (responseSheetId) {
+    var sheetFile = DriveApp.getFileById(responseSheetId);
+    var proprietarioSheet = sheetFile.getOwner().getEmail().toLowerCase();
+
+    var editorSheetAttuali = sheetFile.getEditors();
+    for (var j = 0; j < editorSheetAttuali.length; j++) {
+      var emailEditorSheet = editorSheetAttuali[j].getEmail().toLowerCase();
+      if (emailEditorSheet !== proprietarioSheet && emailEditorSheet !== utenteEsecutore ) {
+        try {
+          sheetFile.removeEditor(emailEditorSheet);
+          Logger.log("Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
+        } catch (errRemSheet) {
+          Logger.log("Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
+        }
+      }
+    }
+
+    if (emailReferente != "" && !emailReferente !== proprietarioSheet && emailReferente !== utenteEsecutore) {
+      sheetFile.addEditor(emailReferente);
+      Logger.log("Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
+    }
+  } else {
+    Logger.log("Nessun Google Sheet di destinazione collegato trovato per il form: " + idModuloIscrizioni);
+  }
+
+  // Legge anche le informazioni da inserire come commento alle "Note"
+  var infoIscrizione = masterRow.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)];
+  // Impostazione del testo di aiuto nella domanda "Note"
+  var items = form.getItems();
+  for (var k = 0; k < items.length; k++) {
+    if (normalizzaStringa(items[k].getTitle()) === "note") {
+      if (infoIscrizione !== "") items[k].setHelpText(infoIscrizione);
+      break;
+    }
+  }
+  return;
 }
 
 /**
@@ -1461,7 +1448,7 @@ function testAggiornaPermessiFormIscrizione() {
   Logger.log("==========================================");
   
   // Eseguiamo la funzione di aggiornamento permessi
-  aggiornaPermessiFormIscrizione(attivitaDaTestare);
+  aggiornaFormIscrizione(attivitaDaTestare);
   
   Logger.log("==========================================");
   Logger.log("TEST PERMESSI COMPLETATO");
