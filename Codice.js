@@ -791,15 +791,18 @@ function sincronizzaAttivita(masterRowIndex) {
     Logger.log("Step 5: Il digest è cambiato, procedo ad aggornare i permessi al modulo di iscrizione e a generare una nuova locandina...");
 
     // Step 5: Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
-    aggiornaPermessiFormIscrizione(nomeAttivita);
+    //aggiornaPermessiFormIscrizione(nomeAttivita);
 
     // Step 6: Ricrea la locandina
-    var urlLocandina = generaLocandinaPerAttivita(nomeAttivita);
+    var urlLocandina = generaLocandina(ctx, parameterRowIndex);
     if (urlLocandina) {
       Logger.log("Step 5: Locandina generata e Parametri aggiornati con successo.");
     } else {
       Logger.log("Step 5: Errore durante la generazione della locandina.");
     }
+
+  // B. Ricalcola il digest dal Master e lo aggiorna su Parametri (COMMIT)
+  ricalcolaEScriviDigestMasterParametri(ctx, parameterRowIndex); 
 
     // STEP 7: Sincronizzazione con Google Calendar ---
     Logger.log("Step 6: Sincronizzazione evento nel Calendario di Google...");
@@ -818,7 +821,6 @@ function sincronizzaAttivita(masterRowIndex) {
     Logger.log("Step 5: Il digest non è cambiato, generazione locandina saltata.");
   }
 
-    
 
   Logger.log("=== FINE SINCRONIZZAZIONE: " + nomeAttivita + " ===");
 }
@@ -867,31 +869,6 @@ function compilaSezioneAggiornamenti(nomeAttivita) {
 
 /**
  * ==========================================
- * 2. COMPILAZIONE TEMPLATE E SALVATAGGIO PDF SU DRIVE
- * ==========================================
- */
-function compilaESalvaPdfLocandina(rowMaster, rowParametri, nomeFilePdf) {
-  var templateFile = DriveApp.getFileById(CONFIG.TEMPLATE_HTML_ID);
-  var htmlContent = templateFile.getBlob().getDataAsString();
-  
-  // Applica le sostituzioni e pulisce i tag hidden
-  var htmlCompilato = applicaDizionarioAutomatico(htmlContent, rowMaster, rowParametri);
-  
-  var blobHtml = Utilities.newBlob(htmlCompilato, 'text/html', 'temp_locandina.html');
-  var pdfBlob = blobHtml.getAs('application/pdf').setName(nomeFilePdf);
-  
-  var targetFolder = DriveApp.getFolderById(CONFIG.FOLDER_PDF_ID);
-  var existingFiles = targetFolder.getFilesByName(pdfBlob.getName());
-  while (existingFiles.hasNext()) {
-    existingFiles.next().setTrashed(true);
-  }
-  
-  var pdfFile = targetFolder.createFile(pdfBlob);
-  return pdfFile.getUrl();
-}
-
-/**
- * ==========================================
  * 2. SCRITTURA URL LOCANDINA
  * ==========================================
  */ 
@@ -915,100 +892,26 @@ function scriviUrlLocandina(sheetParametri, targetRowIndex, pdfUrl) {
  * ==========================================
  * 3. RICALCOLO DIGEST DAL MASTER E SCRITTURA SU PARAMETRI
  * ==========================================
+ * Questa funzione realizza il "commit" di un aggiornamento e deve essere 
+ * l'ultima nel ramo di aggiornamento
  */ 
-function ricalcolaEScriviDigestMasterParametri(sheetParametri, targetRowIndex, nomeAttivita) {
-  var headersParametri = sheetParametri.getRange(1, 1, 1, sheetParametri.getLastColumn()).getValues()[0];
-  var colIndexDigestParametri = -1;
-  
-  for (var c = 0; c < headersParametri.length; c++) {
-    if (normalizzaStringa(headersParametri[c]) === "digest") {
-      colIndexDigestParametri = c + 1;
-      break;
-    }
-  }
-  
-  if (colIndexDigestParametri === -1) return; // Colonna Digest assente, usciamo silenziosamente
-  
-  // Apriamo il Master e troviamo la riga dell'attività
-  var ssMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
-  var sheetMaster = ssMaster.getSheetByName(CONFIG.MASTER_SHEET_NAME);
-  var masterTargetRowIndex = trovaIndiceRigaAttivita(sheetMaster, nomeAttivita);
-  
-  if (masterTargetRowIndex !== -1) {
-    var rowValuesMaster = sheetMaster.getRange(masterTargetRowIndex, 1, 1, sheetMaster.getLastColumn()).getValues()[0];
-    var numAggiornamenti = getAggiornamentiPerAttivita(nomeAttivita).length;
-    var nuovoDigest = calcolaDigestRiga(rowValuesMaster,numAggiornamenti);
-    
-    sheetParametri.getRange(targetRowIndex, colIndexDigestParametri).setValue(nuovoDigest);
-  }
-}
+function ricalcolaEScriviDigestMasterParametri(ctx, parameterRowIndex) {
+   var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
 
-/** 
- * ==========================================
- * 4. FINALIZZAZIONE PARAMETRI (Orchestratore della scrittura)
- * ==========================================
- */
-function finalizzaAggiornamentoParametri(nomeAttivita, pdfUrl) {
-  var ssParametri = SpreadsheetApp.getActiveSpreadsheet();
-  var sheetParametri = ssParametri.getSheetByName(CONFIG.SHEET_PARAMETRI);
-  
-  var targetRowIndex = trovaIndiceRigaAttivita(sheetParametri, nomeAttivita);
-  if (targetRowIndex === -1) {
-    throw new Error("Attività '" + nomeAttivita + "' non trovata nel foglio Parametri.");
-  }
-  
-  // A. Scrive l'URL della locandina
-  scriviUrlLocandina(sheetParametri, targetRowIndex, pdfUrl);
-  
-  // B. Ricalcola il digest dal Master e lo aggiorna su Parametri
-  ricalcolaEScriviDigestMasterParametri(sheetParametri, targetRowIndex, nomeAttivita);
-}
+  // Aggiungo gli aggiornamenti ai valori della riga del master
+  var rowConAggiornamenti = ctx.rowDictionary;
+  rowConAggiornamenti["numeroAggiornamenti"] = getAggiornamentiPerAttivita(nomeAttivita).length;
 
-/**
- * ===================================================
- */
+  // Calcolo del digest attuale
+  var masterRowAsString = JSON.stringify(Object.values(rowConAggiornamenti));
+  var digestAttuale = calcolaDigestDaStringa(masterRowAsString);
 
+  // Acquisizione dell'indice colonna corrispondente al digest
+  var parameterRow = getRowAsDictionary(ctx.sheetParametri,parameterRowIndex);
+  var digestColIndex = Object.keys(parameterRow).indexOf(normalizzaStringa(CONFIG.COL_DIGEST)) + 1;
 
-function generaLocandinaPerAttivita(nomeAttivita) {
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') {
-    Logger.log("ERRORE: Nome attività non valido.");
-    return null;
-  }
-  nomeAttivita = nomeAttivita.trim();
-  Logger.log("=== AVVIO GENERAZIONE LOCANDINA: " + nomeAttivita + " ===");
-
-  try {
-    // 1. Recupero esplicito dei dizionari dai fogli
-    var ssParametri = SpreadsheetApp.getActiveSpreadsheet();
-    var sheetParametri = ssParametri.getSheetByName(CONFIG.SHEET_PARAMETRI);
-    var rowParametri = getRowAsDictionaryByName(sheetParametri, nomeAttivita);
-    if (!rowParametri) throw new Error("Attività non trovata nel foglio Parametri: " + nomeAttivita);
-    
-    var ssMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
-    var sheetMaster = ssMaster.getSheetByName(CONFIG.MASTER_SHEET_NAME);
-    var rowMaster = getRowAsDictionaryByName(sheetMaster, nomeAttivita);
-    if (!rowMaster) throw new Error("Attività non trovata nel foglio Master: " + nomeAttivita);
-
-    // 2. Creazione al volo del nome file pulito
-    var prefissoData = ottieniPrefissoData(rowMaster["data"]);
-    var nomeFilePdf = prefissoData + "_" + nomeAttivita + " - Locandina.pdf";
-
-    // 3. Iniezione sezione aggiornamenti nel master
-    rowMaster["sezione_aggiornamenti"] = compilaSezioneAggiornamenti(nomeAttivita);
-
-    // 4. Generazione e salvataggio PDF su Drive
-    var pdfUrl = compilaESalvaPdfLocandina(rowMaster, rowParametri, nomeFilePdf);
-
-    // 5. Finalizzazione aggiornamenti su Parametri (URL + Digest)
-    finalizzaAggiornamentoParametri(nomeAttivita, pdfUrl);
-
-    Logger.log("=== COMPLETATO CON SUCCESSO: " + pdfUrl + " ===");
-    return pdfUrl;
-
-  } catch (err) {
-    Logger.log("ERRORE in generaLocandinaPerAttivita: " + err.message);
-    return null;
-  }
+  // Impostazone del digest
+  ctx.sheetParametri.getRange(parameterRowIndex, digestColIndex).setValue(digestAttuale);
 }
 
 /**
@@ -1132,25 +1035,25 @@ function aggiornaPermessiFormIscrizione(nomeAttivita) {
 function generaModuloIscrizione(ctx, parameterRowIndex) {
   if (!parameterRowIndex) return null;
 
-  // 1. Ricava il nome dell'attività leggendo la cella della riga nota
+  // 1. Ricava il nome dell'attività dal foglio dei parametri
   var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
   var nomeAttivita = parameterRowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
   
   // 2. Dizionario da intestazioni a valori della riga dal Master
-  var d = getRowAsDictionaryByName(ctx.sheetMaster, nomeAttivita);
-  if (!d) {
+  var masterRowDictionary = getRowAsDictionaryByName(ctx.sheetMaster, nomeAttivita);
+  if (!masterRowDictionary) {
     Logger.log("Attività non trovata nel foglio Master: " + nomeAttivita);
     return null;
   }
 
   // 3. Ricerca delle informazioni per la compilazione delle "Note" nel modulo di iscrizione nel dizionario del Master
-  var infoIscrizione = d.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)] 
-    ? String(d.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)]) 
+  var infoIscrizione = masterRowDictionary.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)] 
+    ? String(masterRowDictionary.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)]) 
     : "";
   
   // 4. Ricerca dell'email del proponente nel dizionario del Master (colonna "Proposto da")
-  var emailProponente = d.content[normalizzaStringa(CONFIG.COL_PROPONENTE)] 
-    ? String(d.content[normalizzaStringa(CONFIG.COL_PROPONENTE)]) 
+  var emailProponente = masterRowDictionary.content[normalizzaStringa(CONFIG.COL_PROPONENTE)] 
+    ? String(masterRowDictionary.content[normalizzaStringa(CONFIG.COL_PROPONENTE)]) 
     : "";
 
   // 5. Ricerca della URL del modulo di iscrizione nel dizionario dei Parametri
@@ -1485,7 +1388,7 @@ function testVerificaDigestAttivita() {
 }
 
 function testGeneraLocandinaPerAttivita() {
-  var esito = generaLocandinaPerAttivita(attivitaDaTestare);
+  var esito = generaLocandina(attivitaDaTestare);
   Logger.log("Test Locandina - Esito: " + esito);
 }
 
