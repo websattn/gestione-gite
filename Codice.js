@@ -779,7 +779,7 @@ function sincronizzaAttivita(masterRowIndex) {
   }
 
   // Step 4: Generazione URL Modulo di Aggiornamento (se non esiste già)
-  var urlAggiornamento = generaURLModuloAggiornamentoPerAttivita(parameterRowIndex);
+  var urlAggiornamento = generaURLModuloAggiornamento(ctx, parameterRowIndex);
   if (urlAggiornamento) {
     Logger.log("Step 4: URL di aggiornamento generato e salvato nei Parametri.");
   } else {
@@ -1154,10 +1154,10 @@ function generaModuloIscrizione(ctx, parameterRowIndex) {
     : "";
 
   // 5. Ricerca della URL del modulo di iscrizione nel dizionario dei Parametri
-  var URLIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
+  var urlIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
 
   // Se la URL esiste termina (rimanda l'eventuale sincronizzazione delle Note)
-  if (URLIscrizione !== "") return null;
+  if (urlIscrizione !== "") return null;
 
   // Se la cella della URL è vuota produci la Modulo e Foglio collegato
 
@@ -1206,7 +1206,7 @@ function generaModuloIscrizione(ctx, parameterRowIndex) {
   
   // 9. Scrittura dell'URL pubblico nel foglio Parametri e chiusura
   var formUrl = "https://docs.google.com/forms/d/" + form.getId() + "/viewform";
-  var iscrizioneColIndex = Object.keys(parameterRowDictionary).indexOf(normalizzaStringa(CONFIG.COL_ISCRIZIONE));
+  var iscrizioneColIndex = Object.keys(parameterRowDictionary).indexOf(normalizzaStringa(CONFIG.COL_ISCRIZIONE)) + 1;
   ctx.sheetParametri.getRange(parameterRowIndex, iscrizioneColIndex).setValue(formUrl);
   
   Logger.log("Modulo di iscrizione generato per: " + nomeAttivita);
@@ -1217,31 +1217,25 @@ function generaModuloIscrizione(ctx, parameterRowIndex) {
  * Genera l'URL precompilato per il modulo di aggiornamento dell'attività,
  * partendo direttamente dall'indice di riga nel foglio locale Parametri.
  * 
- * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
+ * @param {number} parameterRowIndex - L'indice della riga nel foglio Parametri.
  * @return {string|null} L'URL generato o null.
  */
-function generaURLModuloAggiornamentoPerAttivita(localRowIndex) {
-  if (!localRowIndex || localRowIndex < 2) return null;
+function generaURLModuloAggiornamento(ctx, parameterRowIndex) {
+  if (!parameterRowIndex || parameterRowIndex < 2) return null;
+  // 1. Recupera il nome dell'attività dal dizionario della riga sul master
+  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
 
-  // 1. Ottiene il foglio Parametri attivo
-  var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-  var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
-  if (!scriptSheet) return null;
-  
-  // 2. Ricava il nome dell'attività leggendo la cella della riga nota nel foglio Parametri
-  var colNomeIdx = getColumnIndex(scriptSheet, CONFIG.COL_NOME_ATTIVITA);
-  var nomeAttivita = scriptSheet.getRange(localRowIndex, colNomeIdx).getValue();
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') return null;
-  nomeAttivita = nomeAttivita.trim();
+  // 2. Trova l'URL di aggiornamento nel foglio dei parametri
+  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
+  var urlAggiornamenti = parameterRowDictionary[normalizzaStringa(CONFIG.COL_AGGIORNAMENTI)];
 
-  // 3. Controlla se l'URL di aggiornamento esiste già
-  var aggiornamentiColIndex = getColumnIndex(scriptSheet, CONFIG.COL_AGGIORNAMENTI);
-  var existingUrl = scriptSheet.getRange(localRowIndex, aggiornamentiColIndex).getValue();
-  if (existingUrl && String(existingUrl).trim() !== "") return null;
+  // 3. Se non è vuota termina
+  if (urlAggiornamenti !== "") return null;
 
   // 4. Genera e salva l'URL precompilato nel foglio Parametri
   var urlPrecompilato = CONFIG.BASE_FORM_AGGIORNAMENTI_URL + "?" + CONFIG.ENTRY_ID_AGGIORNAMENTO + "=" + encodeURIComponent(nomeAttivita);
-  scriptSheet.getRange(localRowIndex, aggiornamentiColIndex).setValue(urlPrecompilato);
+  var aggiornamentiColIndex = Object.keys(parameterRowDictionary).indexOf(normalizzaStringa(CONFIG.COL_AGGIORNAMENTI)) + 1;
+  ctx.sheetParametri.getRange(parameterRowIndex, aggiornamentiColIndex).setValue(urlPrecompilato);
   
   Logger.log("URL di aggiornamento generato per: " + nomeAttivita);
   return urlPrecompilato;
@@ -1503,7 +1497,7 @@ function testGeneraModuloPerNome() {
 
 function testGeneraURLAggiornamentoMalga() {
   var nomeAttivitaDaTestare = "Malga Primaluna di Sopra";
-  var url = generaURLModuloAggiornamentoPerAttivita(nomeAttivitaDaTestare);
+  var url = generaURLModuloAggiornamento(nomeAttivitaDaTestare);
   Logger.log("Test URL Aggiornamento - URL: " + url);
 }
 
