@@ -14,6 +14,9 @@ var CONFIG = {
   COL_LOCANDINA: "Locandina",
   COL_PROPONENTE: "Proposto da",
   COL_INFO_ISCRIZIONE: "Info iscrizione",
+  COL_DESCRIZIONE: "Descrizione in breve",
+  COL_LUOGO: "Catena/Luogo",
+  COL_CALENDARIO: "Calendario",
   
   // Id spreadsheet master
   // MASTER_SPREADSHEET_ID: "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8",
@@ -41,7 +44,10 @@ var CONFIG = {
   // MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw",
 
   // Calendario
-  CALENDAR_ID: "websattn@gmail.com"
+  CALENDAR_ID: "websattn@gmail.com",
+
+  // Modulo di iscrizione
+  TITOLO_NOTE: "Note"
 };
 
 // ==========================================
@@ -317,28 +323,7 @@ function calcolaDigestDaStringa(inputString) {
   return Utilities.base64Encode(rawHash);
 }
 
-/** 
- * ==========================================
- * VERIFICA ALLINEAMENTO DIGEST (MASTER vs PARAMETRI)
- * ==========================================
- */
-function verificaDigestAttivita(ctx, masterRowIndex) {
-  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
 
-  // Aggiungo gli aggiornamenti ai valori della riga del master
-  var rowConAggiornamenti = ctx.rowDictionary;
-  rowConAggiornamenti["numeroAggiornamenti"] = getAggiornamentiPerAttivita(nomeAttivita).length;
-  // Calcolo del digest attuale
-  var masterRowAsString = JSON.stringify(Object.values(rowConAggiornamenti));
-  var digestAttuale = calcolaDigestDaStringa(masterRowAsString);
-  // Lettura del digest precedente
-  var parameterRow = getRowAsDictionaryByName(ctx.sheetParametri,nomeAttivita);
-  var digestPrecedente = parameterRow.content[normalizzaStringa(CONFIG.COL_DIGEST)];
-  // Individuazione della colonna "Digest" nel foglio Parametri
-  var digestColIndex = Object.keys(parameterRow.content).indexOf(normalizzaStringa(CONFIG.COL_DIGEST)) + 1;
-  // 5. Confronto e restituzione dell'esito (true se uguali, false se modificati)
-  return String(digestAttuale) === String(digestPrecedente);
-}
 
 /**
  * Normalizza una stringa rimuovendo accenti, spazi superflui e portandola in minuscolo
@@ -731,99 +716,7 @@ function inviaEmailCompendioAttivita(nomeAttivita) {
 // ORCHESTRATORE PRINCIPALE
 // ==========================================
 
-/**
- * Funzione orchestratrice principale che gestisce la sequenza rigorosa:
- * 1. Creazione o verifica della riga nel foglio Parametri
- * 2. Sincronizzazione dati anagrafici (Data) e Digest dal Master
- * 3. Generazione Modulo di Iscrizione
- * 4. Generazione URL Modulo di Aggiornamento
- * 5. Generazione Locandina (PDF)
- * @param {string} nomeAttivita - Il nome esatto dell'attività.
- */
-function sincronizzaAttivita(masterRowIndex) {
-  if (!masterRowIndex || masterRowIndex < 2) return; // Salta l'intestazione o righe non valide
 
-  var ctx = generaContesto();
-  
-  ctx.rowDictionary = getRowAsDictionary(ctx.sheetMaster, masterRowIndex);
-
-  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-
-  nomeAttivitaNormalizzato = normalizzaStringa(nomeAttivita);
-
-  // var lastCol = dataSheet.getLastColumn();
-  // var rowValues = dataSheet.getRange(masterRowIndex, 1, 1, lastCol).getValues()[0];
-
-  // Step 1: Assicura l'esistenza della riga nel foglio Parametri
-  var parameterRowIndex = getOrCreateLocalRow(ctx, masterRowIndex, true);
-  if (!parameterRowIndex) {
-    Logger.log("ERRORE CRITICO: Impossibile creare o trovare la riga per l'attività: " + nomeAttivita);
-    return;
-  }
-
-  // Step 2: Verifica dello stato del Digest 
-  // (restituisce true se allineati/uguali, false se modificati/diversi)
-  var isAllineato = verificaDigestAttivita(ctx, masterRowIndex);
-  if (isAllineato) {
-    Logger.log("Step 2: Digest allineato. Nessuna modifica nel Master o nuovo aggiornamento.");
-  } else {
-    Logger.log("Step 2: Digest disallineato. Rilevate modifiche nel Master o nuovi aggiornamenti!");
-  }
-
-  // Step 3: Generazione del Modulo di Iscrizione (se non esiste già)
-  var urlIscrizione = generaModuloIscrizione(ctx, parameterRowIndex);
-  if (urlIscrizione) {
-    Logger.log("Step 3: Modulo di iscrizione generato con successo.");
-  } else {
-    Logger.log("Step 3: Modulo di iscrizione già esistente o saltato.");
-  }
-
-  // Step 4: Generazione URL Modulo di Aggiornamento (se non esiste già)
-  var urlAggiornamento = generaURLModuloAggiornamento(ctx, parameterRowIndex);
-  if (urlAggiornamento) {
-    Logger.log("Step 4: URL di aggiornamento generato e salvato nei Parametri.");
-  } else {
-    Logger.log("Step 4: URL di aggiornamento già esistente o saltato.");
-  }
-
-  // Step 5: Generazione della Locandina (Eseguita per ultima e condizionata al digest)
-  if (!isAllineato) {
-    Logger.log("Step 5: Il digest è cambiato, procedo ad aggornare i permessi al modulo di iscrizione e a generare una nuova locandina...");
-
-    // Step 5: Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
-    aggiornaFormIscrizione(ctx, parameterRowIndex);
-
-    // Step 6: Ricrea la locandina
-    var urlLocandina = generaLocandina(ctx, parameterRowIndex);
-    if (urlLocandina) {
-      Logger.log("Step 5: Locandina generata e Parametri aggiornati con successo.");
-    } else {
-      Logger.log("Step 5: Errore durante la generazione della locandina.");
-    }
-
-  // B. Ricalcola il digest dal Master e lo aggiorna su Parametri (COMMIT)
-    aggiornaDigest(ctx, parameterRowIndex); 
-
-    // STEP 7: Sincronizzazione con Google Calendar ---
-    Logger.log("Step 6: Sincronizzazione evento nel Calendario di Google...");
-    try {
-      var eventId = sincronizzaEventoCalendario(parameterRowIndex);
-      if (eventId) {
-        Logger.log("Step 6: Evento calendar sincronizzato con successo (ID: " + eventId + ").");
-      } else {
-        Logger.log("Step 6: Sincronizzazione calendario saltata o non riuscita.");
-      }
-    } catch (calErr) {
-      Logger.log("❌ Errore critico durante la sincronizzazione del calendario: " + calErr.message);
-    }
-
-  } else {
-    Logger.log("Step 5: Il digest non è cambiato, generazione locandina saltata.");
-  }
-
-
-  Logger.log("=== FINE SINCRONIZZAZIONE: " + nomeAttivita + " ===");
-}
 
 // ==========================================
 // GENERATORI DI RISORSE (Moduli e PDF)
@@ -914,222 +807,9 @@ function aggiornaDigest(ctx, parameterRowIndex) {
   ctx.sheetParametri.getRange(parameterRowIndex, digestColIndex).setValue(digestAttuale);
 }
 
-/**
- * Aggiorna i permessi di editor sia sul Google Form di iscrizione che sul Google Sheet
- * delle risposte associato, rimuovendo i permessi ai vecchi proponenti e assegnandoli
- * esclusivamente al proponente letto rigorosamente dalla colonna "proposto_da" del Master.
- */
-function aggiornaFormIscrizione(ctx, parameterRowIndex) {
-  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
- 
-  // 2. Legge il foglio Parametri per recuperare l'URL del modulo di iscrizione
-  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
-  var urlIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
 
-  // 3. Estrae l'ID del Form dall'URL
-  var match = urlIscrizione.match(/\/d\/([a-zA-Z0-9-_]+)/);
-  if (!match || !match[1]) {
-    Logger.log("Impossibile estrarre l'ID del form dall'URL: " + urlIscrizione);
-    return;
-  }
-  var idModuloIscrizioni = match[1];
 
-  // Accede al modulo delle iscrizioni
-  var fileModuloIscrizione = DriveApp.getFileById(idModuloIscrizioni);
 
-  // Riemposta i diritti di accesso con 
-  //   - il proprietario dello script
-  //   - l'utente indicato come proponente, perchè deve poter aprire le iscrizioni
-
-  // Trova gli utenti da mantenere abilitati
-  var utenteEsecutore = Session.getActiveUser().getEmail().toLowerCase();
-  var proprietarioForm = fileModuloIscrizione.getOwner().getEmail().toLowerCase();
-  // Rimuove dalla lista degli editori tutti gli altri
-  var editorFormAttuali = fileModuloIscrizione.getEditors();
-  for (var i = 0; i < editorFormAttuali.length; i++) {
-    var emailEditor = editorFormAttuali[i].getEmail().toLowerCase();
-    if (emailEditor !== proprietarioForm && emailEditor !== utenteEsecutore) {
-      try {
-        fileModuloIscrizione.removeEditor(emailEditor);
-        Logger.log("Form - Rimosso permesso di editor precedente a: " + emailEditor);
-      } catch (errRem) {
-        Logger.log("Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
-      }
-    }
-  }
-
-  // Legge il Master per trovare il proponente (o la sua email)
-  var masterRow = getRowAsDictionaryByName(ctx.sheetMaster, normalizzaStringa(nomeAttivita));
-  var referente = masterRow.content[normalizzaStringa(CONFIG.COL_PROPONENTE)];
-  var emailReferente = "";
-  if (!referente || referente.indexOf('@') === -1) {
-    Logger.log("Colonna 'proposto_da' vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
-  } else {
-    emailReferente = referente;
-    fileModuloIscrizione.addEditor(emailReferente);
-    Logger.log("Form - Permessi di Editor assegnati a: " + emailReferente);
-  }
-
-  // ==========================================
-  // 5. GESTIONE PERMESSI GOOGLE SHEET RISPOSTE
-  // ==========================================
-  var form = FormApp.openById(idModuloIscrizioni);
-  var responseSheetId = form.getDestinationId();
-
-  if (responseSheetId) {
-    var sheetFile = DriveApp.getFileById(responseSheetId);
-    var proprietarioSheet = sheetFile.getOwner().getEmail().toLowerCase();
-
-    var editorSheetAttuali = sheetFile.getEditors();
-    for (var j = 0; j < editorSheetAttuali.length; j++) {
-      var emailEditorSheet = editorSheetAttuali[j].getEmail().toLowerCase();
-      if (emailEditorSheet !== proprietarioSheet && emailEditorSheet !== utenteEsecutore ) {
-        try {
-          sheetFile.removeEditor(emailEditorSheet);
-          Logger.log("Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
-        } catch (errRemSheet) {
-          Logger.log("Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
-        }
-      }
-    }
-
-    if (emailReferente != "" && !emailReferente !== proprietarioSheet && emailReferente !== utenteEsecutore) {
-      sheetFile.addEditor(emailReferente);
-      Logger.log("Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
-    }
-  } else {
-    Logger.log("Nessun Google Sheet di destinazione collegato trovato per il form: " + idModuloIscrizioni);
-  }
-
-  // Legge anche le informazioni da inserire come commento alle "Note"
-  var infoIscrizione = masterRow.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)];
-  // Impostazione del testo di aiuto nella domanda "Note"
-  var items = form.getItems();
-  for (var k = 0; k < items.length; k++) {
-    if (normalizzaStringa(items[k].getTitle()) === "note") {
-      if (infoIscrizione !== "") items[k].setHelpText(infoIscrizione);
-      break;
-    }
-  }
-  return;
-}
-
-/**
- * Genera il modulo di iscrizione duplicando il template e collegandolo al foglio risposte.
- * @param {string} nomeAttivita - Il nome esatto dell'attività.
- * @return {string|null} L'URL del modulo o null.
- */
-function generaModuloIscrizione(ctx, parameterRowIndex) {
-  if (!parameterRowIndex) return null;
-
-  // 1. Ricava il nome dell'attività dal foglio dei parametri
-  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
-  var nomeAttivita = parameterRowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-  
-  // 2. Dizionario da intestazioni a valori della riga dal Master
-  var masterRowDictionary = getRowAsDictionaryByName(ctx.sheetMaster, nomeAttivita);
-  if (!masterRowDictionary) {
-    Logger.log("Attività non trovata nel foglio Master: " + nomeAttivita);
-    return null;
-  }
-
-  // 3. Ricerca delle informazioni per la compilazione delle "Note" nel modulo di iscrizione nel dizionario del Master
-  var infoIscrizione = masterRowDictionary.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)] 
-    ? String(masterRowDictionary.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)]) 
-    : "";
-  
-  // 4. Ricerca dell'email del proponente nel dizionario del Master (colonna "Proposto da")
-  var emailProponente = masterRowDictionary.content[normalizzaStringa(CONFIG.COL_PROPONENTE)] 
-    ? String(masterRowDictionary.content[normalizzaStringa(CONFIG.COL_PROPONENTE)]) 
-    : "";
-
-  // 5. Ricerca della URL del modulo di iscrizione nel dizionario dei Parametri
-  var urlIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
-
-  // Se la URL esiste termina (rimanda l'eventuale sincronizzazione delle Note)
-  if (urlIscrizione !== "") return null;
-
-  // Se la cella della URL è vuota produci la Modulo e Foglio collegato
-
-  // 6. Individuazione della directory di lavoro
-  var rootFolders = DriveApp.getFoldersByName(CONFIG.ROOT_FOLDER);
-  if (!rootFolders.hasNext()) {
-    throw new Error("La cartella " + CONFIG.ROOT_FOLDER + " non esiste."); 
-  } // fallisce se ROOT_FOLDER  \ non c'è (fare lo stesso anche sotto)
-  var rootFolder = rootFolders.next();
-
-  // 7. Individuazione della cartella dei moduli di iscrizione
-  var moduliFolders = rootFolder.getFoldersByName(CONFIG.SUB_MODULI);
-  var moduliFolder = moduliFolders.hasNext() ? moduliFolders.next() : rootFolder.createFolder(CONFIG.SUB_MODULI);
-
-  // 8. Individuazione della cartella dei template
-  var templateFolder = rootFolder.getFoldersByName(CONFIG.SUB_TEMPLATE).next();
-  
-  // 9. Duplicazione del template del Modulo di Iscrizione nella cartella moduli
-  var templateFiles = templateFolder.getFilesByName(CONFIG.TEMPLATE_MODULO_ISCRIZIONE);
-  if (!templateFiles.hasNext()) {
-    throw new Error("Il template " + CONFIG.TEMPLATE_MODULO_ISCRIZIONE + " non esiste."); 
-  }
-  var newFormFile = templateFiles.next().makeCopy("Iscrizione - " + nomeAttivita, moduliFolder);
-  
-  // 10. Impostazione del titolo del form
-  var form = FormApp.openById(newFormFile.getId());
-  form.setTitle("Modulo di iscrizione: " + nomeAttivita);
-
-  // 11. Impostazione del testo di aiuto nella domanda "Note"
-  var items = form.getItems();
-  for (var k = 0; k < items.length; k++) {
-    if (normalizzaStringa(items[k].getTitle()) === "note") {
-      if (infoIscrizione !== "") items[k].setHelpText(infoIscrizione);
-      break;
-    }
-  }
-
-  // 12. Creazione del foglio per la raccolta delle risposte
-  //     e collocazione nel folder dei moduli di iscrizione
-  var responseSpreadsheet = SpreadsheetApp.create(nomeAttivita);
-  responseSpreadsheet.getSheets()[0].setName("Iscrizioni");
-  DriveApp.getFileById(responseSpreadsheet.getId()).moveTo(moduliFolder);
-
-  // 13. Collegamento del foglio al modulo
-  form.setDestination(FormApp.DestinationType.SPREADSHEET, responseSpreadsheet.getId());
-  
-  // 9. Scrittura dell'URL pubblico nel foglio Parametri e chiusura
-  var formUrl = "https://docs.google.com/forms/d/" + form.getId() + "/viewform";
-  var iscrizioneColIndex = Object.keys(parameterRowDictionary).indexOf(normalizzaStringa(CONFIG.COL_ISCRIZIONE)) + 1;
-  ctx.sheetParametri.getRange(parameterRowIndex, iscrizioneColIndex).setValue(formUrl);
-  
-  Logger.log("Modulo di iscrizione generato per: " + nomeAttivita);
-  return formUrl;
-}
-
-/**
- * Genera l'URL precompilato per il modulo di aggiornamento dell'attività,
- * partendo direttamente dall'indice di riga nel foglio locale Parametri.
- * 
- * @param {number} parameterRowIndex - L'indice della riga nel foglio Parametri.
- * @return {string|null} L'URL generato o null.
- */
-function generaURLModuloAggiornamento(ctx, parameterRowIndex) {
-  if (!parameterRowIndex || parameterRowIndex < 2) return null;
-  // 1. Recupera il nome dell'attività dal dizionario della riga sul master
-  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-
-  // 2. Trova l'URL di aggiornamento nel foglio dei parametri
-  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
-  var urlAggiornamenti = parameterRowDictionary[normalizzaStringa(CONFIG.COL_AGGIORNAMENTI)];
-
-  // 3. Se non è vuota termina
-  if (urlAggiornamenti !== "") return null;
-
-  // 4. Genera e salva l'URL precompilato nel foglio Parametri
-  var urlPrecompilato = CONFIG.BASE_FORM_AGGIORNAMENTI_URL + "?" + CONFIG.ENTRY_ID_AGGIORNAMENTO + "=" + encodeURIComponent(nomeAttivita);
-  var aggiornamentiColIndex = Object.keys(parameterRowDictionary).indexOf(normalizzaStringa(CONFIG.COL_AGGIORNAMENTI)) + 1;
-  ctx.sheetParametri.getRange(parameterRowIndex, aggiornamentiColIndex).setValue(urlPrecompilato);
-  
-  Logger.log("URL di aggiornamento generato per: " + nomeAttivita);
-  return urlPrecompilato;
-}
 
 /**
  * Recupera tutti gli aggiornamenti dal foglio esterno delle risposte per una specifica attività.
@@ -1210,41 +890,30 @@ function getAggiornamentiPerAttivita(nomeAttivita) {
  * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
  * @return {string|null} L'ID dell'evento in calendario o null in caso di errore.
  */
-function sincronizzaEventoCalendario(localRowIndex) {
-  if (!localRowIndex || localRowIndex < 2) return null;
+function sincronizzaEventoCalendario(ctx, parameterRowIndex) {
 
-  // 1. Ricava il nome dell'attività dalla riga Parametri usando il nostro getter
-  var nomeAttivita = getParameterByName(localRowIndex, CONFIG.COL_NOME_ATTIVITA || CONFIG.COL_ATTIVITA || "Nome attività");
-  if (!nomeAttivita) return null;
-  nomeAttivita = String(nomeAttivita).trim();
-
-  // 2. Recupera i dati completi dal Master (in sola lettura)
-  var masterSpreadsheet = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
-  var dataSheet = masterSpreadsheet.getSheetByName(CONFIG.MASTER_SHEET_NAME) || masterSpreadsheet.getSheets()[0];
-  var d = getRowAsDictionaryByName(dataSheet, nomeAttivita);
-  if (!d) return null;
-
-  // Estrai i campi chiave
-  // Estrai i campi chiave usando le chiavi normalizzate del dizionario
+  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
+  var nomeAttivita = parameterRowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
+  var rowMaster = getRowAsDictionaryByName(ctx.sheetMaster, normalizzaStringa(nomeAttivita));
+  
   var titoloEvento = "Escursione: " + nomeAttivita;
   
   // Chiavi normalizzate basate sui nomi reali del Master
-  var descrizioneMaster = d[normalizzaStringa("Descrizione in breve")] || "Nessuna descrizione disponibile.";
-  var luogo = d[normalizzaStringa("Catena / Luogo")] || ""; // con fallback sicuro se serve
-  var data = d[normalizzaStringa("Data")];
+  var descrizioneMaster = rowMaster.content[normalizzaStringa(CONFIG.COL_DESCRIZIONE)];
+  var luogo = rowMaster.content[normalizzaStringa(CONFIG.COL_LUOGO)] || ""; // con fallback sicuro se serve
+  var data = rowMaster.content[normalizzaStringa(CONFIG.COL_DATA)];
 
-  // Controllo rigoroso: la data DEVE esistere nel Master, nessun fallback silenzioso a oggi
+  // Controllo rigoroso: la data DEVE esistere nel Master e in formato Date
   if (!data) {
     throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
   }
-
   if (! (data instanceof Date)) {
     throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
   }
 
   // 3. Recupera i link utili dal foglio Parametri tramite getParameterByName
-  var urlIscrizione = getParameterByName(localRowIndex, CONFIG.COL_ISCRIZIONE) || "";
-  var urlLocandina = getParameterByName(localRowIndex, CONFIG.COL_LOCANDINA || "Locandina") || "";
+  var urlIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
+  var urlLocandina = parameterRowDictionary[normalizzaStringa(CONFIG.COL_LOCANDINA)];
 
   // 4. Costruisci la descrizione ricca per l'utente
   var descrizioneEvento = descrizioneMaster + "\n\n" +
@@ -1254,8 +923,7 @@ function sincronizzaEventoCalendario(localRowIndex) {
     "----------------------------------------";
 
   // 5. Gestione dell'ID Evento nel foglio Parametri
-  var colCalendarioName = CONFIG.COL_CALENDAR_ID || CONFIG.COL_CALENDARIO || "Calendario";
-  var eventId = getParameterByName(localRowIndex, colCalendarioName);
+  var eventId = parameterRowDictionary[normalizzaStringa(CONFIG.COL_CALENDARIO)];
   
   // Apri il calendario configurato
      var calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
