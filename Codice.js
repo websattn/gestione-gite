@@ -55,41 +55,6 @@ var CONFIG = {
 // ==========================================
 
 /**
- * Crea un contesto leggero contenente esclusivamente le tre handle dei fogli 
- * di lavoro necessari: Master, Parametri e Aggiornamenti.
- * 
- * @return {Object} L'oggetto contesto con i soli fogli.
- */
-function generaContesto() {
-  // 1. Foglio Master (esterno, basato su ID)
-  var sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName("Master") 
-                    || SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheets()[0];
-  
-  // 2. Fogli locali del file attivo
-  var ssActive = SpreadsheetApp.getActiveSpreadsheet();
-  
-  var nomeSheetParametri = (typeof CONFIG !== 'undefined' && CONFIG.SHEET_PARAMETRI) ? CONFIG.SHEET_PARAMETRI : "Parametri";
-  var nomeSheetAggiornamenti = (typeof CONFIG !== 'undefined' && CONFIG.SHEET_AGGIORNAMENTI) ? CONFIG.SHEET_AGGIORNAMENTI : "Aggiornamenti";
-  
-  var sheetParametri = ssActive.getSheetByName(nomeSheetParametri);
-  var sheetAggiornamenti = ssActive.getSheetByName(nomeSheetAggiornamenti);
-  
-  // Controlli di integrità essenziali
-  if (!sheetParametri) {
-    throw new Error("❌ Impossibile trovare il foglio '" + nomeSheetParametri + "'.");
-  }
-  if (!sheetAggiornamenti) {
-    throw new Error("❌ Impossibile trovare il foglio '" + nomeSheetAggiornamenti + "'.");
-  }
-
-  return {
-    sheetMaster: sheetMaster,
-    sheetParametri: sheetParametri,
-    sheetAggiornamenti: sheetAggiornamenti
-  };
-}
-
-/**
  * Calcola l'hash MD5 dei valori di una riga e degli eventuali aggiornamenti associati.
  * @param {Array} rowValues - I valori della riga del Master.
  * @param {Number} [numeroAggiornamenti] - Numero opzionale di aggiornamenti dal foglio centrale.
@@ -120,49 +85,7 @@ function calcolaDigestRiga(rowValues, numeroAggiornamenti) {
   return hashHex;
 }
 
-/**
- * Trova o crea una riga nel foglio locale "Parametri" basandosi sul "Nome attività".
- * Utilizza trovaIndiceRigaAttivita sia per la ricerca locale che per il recupero dati dal Master,
- * applicando rigorosamente la normalizzazione.
- * 
- * @param {string} nomeAttivita - Il nome dell'attività da cercare o creare.
- * @param {boolean} createIfMissing - Se true, crea la riga se non viene trovata.
- * @return {number|null} L'indice di riga (1-based) nel foglio Parametri o null.
- */
-function getOrCreateLocalRow(ctx, indice, createIfMissing) {
-  var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
 
-  var risultato = getRowAsDictionaryByName(ctx.sheetParametri,nomeAttivita);
-  if ( risultato !== null ) {
-    // Restituisce l'indice della riga trovata
-    return risultato.index;
-  }
-  
-  // 2. Se non esiste e non è permesso crearla, restituisce l'indice della riga
-  if (!createIfMissing) {
-    return null;
-  }
-  
-  // 3. Creazione della nuova riga nel foglio locale dei Parametri
-  var lastRow = ctx.sheetParametri.getLastRow();
-  var newRow = lastRow + 1;
-  
-  var nomeAttivitaCol = getColumnIndex(ctx.sheetParametri, CONFIG.COL_NOME_ATTIVITA);
-  ctx.sheetParametri.getRange(newRow, nomeAttivitaCol).setValue(String(nomeAttivita).trim());
-  
-  var dataCol = getColumnIndex(ctx.sheetParametri, CONFIG.COL_DATA);
-  var data = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_DATA)];
-  ctx.sheetParametri.getRange(newRow, dataCol).setValue(formattaData(data));
-  
-  /* Creazione del dizionario dei parametri */
-  //var parametri = {};
-  //parametri[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)] = nomeAttivita;
-  //parametri[normalizzaStringa(CONFIG.COL_DATA)] = data;
-
-  Logger.log("Creata nuova riga nel foglio Parametri per l'attività '" + nomeAttivita + "' alla riga " + newRow);
-  
-  return newRow;
-}
 
 /**
  * Cerca dinamicamente la riga di intestazione (scansionando le prime righe del foglio 
@@ -223,45 +146,6 @@ function getColumnIndex(sheet, nomeColonna) {
   throw new Error("Colonna obbligatoria '" + nomeColonna + "' non trovata nella riga di intestazione del foglio '" + sheet.getName() + "'.");
 }
 
-/**
- * Legge il valore di una specifica colonna nel foglio Parametri per una data riga,
- * cercando la colonna dinamicamente tramite il suo nome (intestazione).
- * 
- * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
- * @param {string} columnName - Il nome dell'intestazione della colonna da leggere.
- * @return {*} Il valore della cella o null in caso di errore.
- */
-function getParameterByName(localRowIndex, columnName) {
-  if (!localRowIndex || localRowIndex < 2 || !columnName) return null;
-
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
-  if (!sheet) return null;
-
-  var colIndex = getColumnIndex(sheet, columnName);
-  if (!colIndex) return null;
-
-  return sheet.getRange(localRowIndex, colIndex).getValue();
-}
-
-/**
- * Scrive un valore in una specifica colonna nel foglio Parametri per una data riga,
- * individuando la colonna dinamicamente tramite il suo nome (intestazione).
- * 
- * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
- * @param {string} columnName - Il nome dell'intestazione della colonna in cui scrivere.
- * @param {*} value - Il valore da impostare nella cella.
- */
-function setParameterByName(localRowIndex, columnName, value) {
-  if (!localRowIndex || localRowIndex < 2 || !columnName) return;
-
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
-  if (!sheet) return;
-
-  var colIndex = getColumnIndex(sheet, columnName);
-  if (!colIndex) return;
-
-  sheet.getRange(localRowIndex, colIndex).setValue(value);
-}
 
 /**
  * ==========================================
@@ -518,75 +402,6 @@ function formattaDataOra(valoreGrezzo) {
   return "";
 }
 
-/**
- * Unisce i dizionari del Master e dei Parametri, sostituisce i tag nel template HTML 
- * e gestisce la visibilità dei blocchi rimuovendo la classe 'hidden' dove il dato è presente.
- * 
- * @param {string} htmlContent - Il testo HTML grezzo letto dal template.
- * @param {Object} rowMaster - Dizionario con i dati provenienti dal foglio Master.
- * @param {Object} rowParametri - Dizionario con i dati provenienti dal foglio Parametri.
- * @return {string} Il codice HTML popolato e ripulito.
- */
-function applicaDizionarioAutomatico(htmlContent, rowMaster, rowParametri) {
-  // 1. Uniamo i dizionari di dati
-  var datiTotali = {};
-  if (rowMaster) {
-    for (var k in rowMaster) { if (rowMaster.hasOwnProperty(k)) datiTotali[k] = rowMaster[k]; }
-  }
-  if (rowParametri) {
-    for (var k in rowParametri) { if (rowParametri.hasOwnProperty(k)) datiTotali[k] = rowParametri[k]; }
-  }
-
-  Logger.log("=== INIZIO APPLICAZIONE DIZIONARIO ===");
-
-  // 2. Iterazione principale per la sostituzione e sblocco
-  for (var colonna in datiTotali) {
-    if (datiTotali.hasOwnProperty(colonna)) {
-      // Le chiavi sono già normalizzate alla fonte
-      var chiaveNorm = colonna;
-      var valoreGrezzo = datiTotali[colonna];
-      
-      // Gestione mirata dei formati data / data-ora o logica standard
-      var valoreFinal = "";
-      if (chiaveNorm === "data") {
-        valoreFinal = formattaData(valoreGrezzo);
-      } else if (chiaveNorm === "apertura_soci_trento" || chiaveNorm === "apertura_tutti_soci") {
-        valoreFinal = formattaDataOra(valoreGrezzo);
-      } else {
-        var haValore = valoreGrezzo !== undefined && valoreGrezzo !== null && String(valoreGrezzo).trim() !== "";
-        valoreFinal = haValore ? String(valoreGrezzo).trim() : "";
-      }
-      
-      var tagName1 = "{{" + chiaveNorm + "}}";
-      var tagName2 = "{{ " + chiaveNorm + " }}";
-      
-      // Se il campo ha un valore, rimuoviamo in modo sicuro la classe 'hidden' dal div circostante
-      if (valoreFinal !== "") {
-        var patternDivSicuro = new RegExp("(<div\\b[^>]*class=['\"][^'\"]*\\bhidden\\b[^'\"]*['\"][^>]*)>([^<]*(?:<(?!\\/div\\b)[^<]*)*?" + 
-          tagName1.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + "(?:[^<]*(?:<(?!\\/div\\b)[^<]*)*?)*)<\\/div>", "gi");
-          
-        if (patternDivSicuro.test(htmlContent)) {
-        // Logger.log("Sblocco sicuro DIV per la chiave: " + chiaveNorm);
-          
-          htmlContent = htmlContent.replace(patternDivSicuro, function(match, attrApertura, contenutoInterno) {
-            var attrPuliti = attrApertura.replace(/\bhidden\b/g, "").replace(/\s+/g, " ");
-            return "<div" + attrPuliti + ">" + contenutoInterno + "</div>";
-          });
-        }
-      }
-      
-      // Sostituzione pulita del tag con il valore specifico di questa colonna
-      htmlContent = htmlContent.replace(new RegExp(tagName1.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
-      htmlContent = htmlContent.replace(new RegExp(tagName2.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
-    }
-  }
-  
-  // Pulizia finale di eventuali tag orfani
-  htmlContent = htmlContent.replace(/\{\{\s*[a-z0-9_]+\s*\}\}/gi, "");
-  
-  Logger.log("=== FINE APPLICAZIONE DIZIONARIO ===");
-  return htmlContent;
-}
 
 /**
  * Invia un'email di compendio all'utente registrato nella colonna "Proposto da" del Master,
@@ -781,35 +596,6 @@ function scriviUrlLocandina(sheetParametri, targetRowIndex, pdfUrl) {
   }
 }
 
-/**
- * ==========================================
- * 3. RICALCOLO DIGEST DAL MASTER E SCRITTURA SU PARAMETRI
- * ==========================================
- * Questa funzione realizza il "commit" di un aggiornamento e deve essere 
- * l'ultima nel ramo di aggiornamento
- */ 
-function aggiornaDigest(ctx, parameterRowIndex) {
-   var nomeAttivita = ctx.rowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-
-  // Aggiungo gli aggiornamenti ai valori della riga del master
-  var rowConAggiornamenti = ctx.rowDictionary;
-  rowConAggiornamenti["numeroAggiornamenti"] = getAggiornamentiPerAttivita(nomeAttivita).length;
-
-  // Calcolo del digest attuale
-  var masterRowAsString = JSON.stringify(Object.values(rowConAggiornamenti));
-  var digestAttuale = calcolaDigestDaStringa(masterRowAsString);
-
-  // Acquisizione dell'indice colonna corrispondente al digest
-  var parameterRow = getRowAsDictionary(ctx.sheetParametri,parameterRowIndex);
-  var digestColIndex = Object.keys(parameterRow).indexOf(normalizzaStringa(CONFIG.COL_DIGEST)) + 1;
-
-  // Impostazone del digest
-  ctx.sheetParametri.getRange(parameterRowIndex, digestColIndex).setValue(digestAttuale);
-}
-
-
-
-
 
 /**
  * Recupera tutti gli aggiornamenti dal foglio esterno delle risposte per una specifica attività.
@@ -831,13 +617,13 @@ function getAggiornamentiPerAttivita(nomeAttivita) {
     var sheet = spreadsheet.getSheetByName("Aggiornamenti");
 
     if (!sheet) {
-      Logger.log("ERRORE: La scheda 'Risposte' non è stata trovata nel file delle risposte.");
+      Logger.log("    ERRORE: La scheda 'Risposte' non è stata trovata nel file delle risposte.");
       return aggiornamenti;
     }
     
     var data = sheet.getDataRange().getValues();
     if (data.length < 2) {
-      Logger.log("Il foglio delle risposte è vuoto o contiene solo l'intestazione.");
+      Logger.log("    Il foglio delle risposte è vuoto o contiene solo l'intestazione.");
       return aggiornamenti;
     }
     
@@ -847,7 +633,7 @@ function getAggiornamentiPerAttivita(nomeAttivita) {
     var idxAggiornamento = headers.indexOf("Aggiornamento");
     
     if (idxNome === -1 || idxAggiornamento === -1) {
-      Logger.log("ERRORE: Colonne 'Nome attività' o 'Aggiornamento' non trovate nel foglio risposte.");
+      Logger.log("    ERRORE: Colonne 'Nome attività' o 'Aggiornamento' non trovate nel foglio risposte.");
       return aggiornamenti;
     }
     
@@ -874,127 +660,15 @@ function getAggiornamentiPerAttivita(nomeAttivita) {
       }
     }
     
-    Logger.log("Trovati " + aggiornamenti.length + " aggiornamenti per l'attività: " + nomeAttivita);
+    Logger.log("    Trovati " + aggiornamenti.length + " aggiornamenti per l'attività: " + nomeAttivita);
     
   } catch (err) {
-    Logger.log("Errore durante la lettura degli aggiornamenti: " + err.toString());
+    Logger.log("    Errore durante la lettura degli aggiornamenti: " + err.toString());
   }
   
   return aggiornamenti;
 }
 
-/**
- * Crea o aggiorna un evento nel Calendario di Google per una specifica attività,
- * basandosi sulla riga del foglio Parametri e sui dati aggiornati del Master.
- * 
- * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
- * @return {string|null} L'ID dell'evento in calendario o null in caso di errore.
- */
-function sincronizzaEventoCalendario(ctx, parameterRowIndex) {
-
-  var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
-  var nomeAttivita = parameterRowDictionary[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-  var rowMaster = getRowAsDictionaryByName(ctx.sheetMaster, normalizzaStringa(nomeAttivita));
-  
-  var titoloEvento = "Escursione: " + nomeAttivita;
-  
-  // Chiavi normalizzate basate sui nomi reali del Master
-  var descrizioneMaster = rowMaster.content[normalizzaStringa(CONFIG.COL_DESCRIZIONE)];
-  var luogo = rowMaster.content[normalizzaStringa(CONFIG.COL_LUOGO)] || ""; // con fallback sicuro se serve
-  var data = rowMaster.content[normalizzaStringa(CONFIG.COL_DATA)];
-
-  // Controllo rigoroso: la data DEVE esistere nel Master e in formato Date
-  if (!data) {
-    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
-  }
-  if (! (data instanceof Date)) {
-    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
-  }
-
-  // 3. Recupera i link utili dal foglio Parametri tramite getParameterByName
-  var urlIscrizione = parameterRowDictionary[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
-  var urlLocandina = parameterRowDictionary[normalizzaStringa(CONFIG.COL_LOCANDINA)];
-
-  // 4. Costruisci la descrizione ricca per l'utente
-  var descrizioneEvento = descrizioneMaster + "\n\n" +
-    "----------------------------------------\n" +
-    (urlLocandina ? "📄 Visualizza Locandina: " + urlLocandina + "\n" : "") +
-    (urlIscrizione ? "📝 Modulo di Iscrizione: " + urlIscrizione + "\n" : "") +
-    "----------------------------------------";
-
-  // 5. Gestione dell'ID Evento nel foglio Parametri
-  var eventId = parameterRowDictionary[normalizzaStringa(CONFIG.COL_CALENDARIO)];
-  
-  // Apri il calendario configurato
-     var calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
-  // var calendar=CalendarApp.getDefaultCalendar()
-  if (!calendar) {
-    Logger.log("Calendario non trovato o non accessibile: " + calendarId);
-    return null;
-  }
-
-  var targetEvent = null;
-  if (eventId && String(eventId).trim() !== "") {
-    try {
-      targetEvent = calendar.getEventById(String(eventId).trim());
-    } catch (e) {
-      Logger.log("Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
-    }
-  }
-
-  if (targetEvent) {
-    // AGGIORNA l'evento esistente
-    targetEvent.setTitle(titoloEvento);
-    targetEvent.setDescription(descrizioneEvento);
-    if (luogo) targetEvent.setLocation(luogo);
-    /**
-     * Variante per impostare una durata di due ore
-     * var DUE_ORE_MS = 2 * 60 * 60 * 1000;
-     * targetEvent.setTime(data, new Date(data.getTime() + DUE_ORE_MS));
-     */
-    targetEvent.setAllDayDate(data); 
-    
-    Logger.log("Evento calendario aggiornato per: " + nomeAttivita);
-    eventoFinal = targetEvent;
-
-  } else {
-    // CREA un nuovo evento
-    /**
-     * var dataFine = new Date(data.getTime() + DUE_ORE_MS);
-     *
-     * var nuovoEvento = calendar.createEvent(titoloEvento, data, dataFine, {
-     * description: descrizioneEvento,
-     * location: luogo
-     * });
-     */
-    var nuovoEvento = calendar.createAllDayEvent(titoloEvento, data);
-    nuovoEvento.setTitle(titoloEvento);
-    nuovoEvento.setDescription(descrizioneEvento);
-    if (luogo) nuovoEvento.setLocation(luogo);
-    // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
-    setParameterByName(localRowIndex, colCalendarioName, nuovoEvento.getId());
-    
-    Logger.log("Nuovo evento calendario creato per: " + nomeAttivita);
-    eventoFinal = nuovoEvento;
-  }
-
-  // 6. Stampa riassuntiva dei dettagli finali dell'evento sul calendario
-  if (eventoFinal) {
-    Logger.log("========================================");
-    Logger.log("📋 DETTAGLI EVENTO NEL CALENDARIO:");
-    Logger.log("📌 Titolo: " + eventoFinal.getTitle());
-    Logger.log("📅 Inizio: " + eventoFinal.getStartTime());
-    Logger.log("📅 Fine:   " + eventoFinal.getEndTime());
-    Logger.log("📍 Luogo:  " + eventoFinal.getLocation());
-    Logger.log("📝 Descrizione:\n" + eventoFinal.getDescription());
-    Logger.log("🆔 ID Evento: " + eventoFinal.getId());
-    Logger.log("========================================");
-    
-    return eventoFinal.getId();
-  }
-
-  return null;
-}
 
 // ==========================================
 // FUNZIONI DI TEST
@@ -1059,23 +733,6 @@ function testGeneraURLAggiornamentoMalga() {
   Logger.log("Test URL Aggiornamento - URL: " + url);
 }
 
-function testGetAggiornamenti() {
-  // Sostituisci con il nome esatto di un'attività che ha ricevuto almeno una risposta nel form
-  var attivitaDaTestare = "Malga Primaluna di Sopra"; 
-  
-  Logger.log("=== INIZIO TEST RECUPERO AGGIORNAMENTI ===");
-  var risulati = getAggiornamentiPerAttivita(attivitaDaTestare);
-  
-  if (risulati.length > 0) {
-    for (var i = 0; i < risulati.length; i++) {
-      Logger.log("[" + (i + 1) + "] Data: " + risulati[i].data + " | Testo: " + risulati[i].testo);
-    }
-  } else {
-    Logger.log("Nessun aggiornamento trovato per questa attività (verifica che il nome corrisponda esattamente a quello registrato nel form).");
-  }
-  Logger.log("=== FINE TEST ===");
-}
-
 /**
  * Funzione di test per verificare l'invio dell'email di compendio 
  * per l'attività specificata nella variabile globale 'attivitaDaTestare'.
@@ -1123,58 +780,7 @@ function testAggiornaPermessiFormIscrizione() {
   Logger.log("==========================================");
 }
 
-/**
- * Funzione di test focalizzata esclusivamente sulla sincronizzazione del calendario,
- * partendo direttamente da una riga nota del foglio locale Parametri.
- */
-function testSincronizzaCalendario() {
-  // Scegli l'indice della riga nel foglio Parametri da testare (es. riga 2, 3, ecc.)
-  var localRowIndexTest = 7; 
 
-  Logger.log("=== INIZIO TEST CALENDARIO ===");
-  Logger.log("Test in corso sulla riga Parametri n. " + localRowIndexTest);
-
-  try {
-    // 1. Verifica preliminare che il foglio Parametri esista e contenga dati a quella riga
-    var scriptSpreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-    var scriptSheet = scriptSpreadsheet.getSheetByName(CONFIG.SHEET_PARAMETRI);
-    if (!scriptSheet) {
-      Logger.log("❌ Test fallito: Il foglio Parametri '" + CONFIG.SHEET_PARAMETRI + "' non esiste.");
-      return;
-    }
-
-    var lastRow = scriptSheet.getLastRow();
-    if (localRowIndexTest > lastRow) {
-      Logger.log("❌ Test fallito: La riga " + localRowIndexTest + " non esiste nel foglio Parametri (ultima riga: " + lastRow + ").");
-      return;
-    }
-
-    // Mostra il nome dell'attività associato a quella riga per controllo
-    var nomeAttivita = getParameterByName(localRowIndexTest, CONFIG.COL_NOME_ATTIVITA || CONFIG.COL_ATTIVITA || "Nome attività");
-    Logger.log("📋 Attività trovata alla riga " + localRowIndexTest + ": '" + (nomeAttivita || "Senza nome") + "'");
-
-    if (!nomeAttivita) {
-      Logger.log("⚠️ Attenzione: La riga selezionata non ha un nome attività valido. Il test potrebbe fallire.");
-    }
-
-    // 2. Esecuzione della funzione di sincronizzazione calendario
-    Logger.log("Avvio sincronizzazione evento calendario...");
-    var eventId = sincronizzaEventoCalendario(localRowIndexTest);
-
-    if (eventId) {
-      Logger.log("✅ Test completato con successo!");
-      Logger.log("🆔 ID dell'evento Google Calendar associato/aggiornato: " + eventId);
-    } else {
-      Logger.log("⚠️ La funzione ha restituito null. Controlla i log precedenti per eventuali errori (es. dati Master mancanti o calendario non accessibile).");
-    }
-
-  } catch (e) {
-    Logger.log("❌ Errore critico durante il test del calendario: " + e.message);
-    Logger.log("Stack trace: " + e.stack);
-  }
-
-  Logger.log("=== FINE TEST CALENDARIO ===");
-}
 
 /**
  * Funzione di test per verificare:

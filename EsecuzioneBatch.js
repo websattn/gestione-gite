@@ -1,4 +1,41 @@
 /**
+ * Crea un contesto leggero contenente esclusivamente le tre handle dei fogli 
+ * di lavoro necessari: Master, Parametri e Aggiornamenti.
+ * 
+ * @return {Object} L'oggetto contesto con i soli fogli.
+ */
+function generaContesto() {
+  // 1. Foglio Master (esterno, basato su ID)
+  var sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName("Master") 
+                    || SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheets()[0];
+  
+  // 2. Fogli locali del file attivo
+  var ssActive = SpreadsheetApp.getActiveSpreadsheet();
+  
+  var nomeSheetParametri = (typeof CONFIG !== 'undefined' && CONFIG.SHEET_PARAMETRI) ? CONFIG.SHEET_PARAMETRI : "Parametri";
+  var nomeSheetAggiornamenti = (typeof CONFIG !== 'undefined' && CONFIG.SHEET_AGGIORNAMENTI) ? CONFIG.SHEET_AGGIORNAMENTI : "Aggiornamenti";
+  
+  var sheetParametri = ssActive.getSheetByName(nomeSheetParametri);
+  var sheetAggiornamenti = ssActive.getSheetByName(nomeSheetAggiornamenti);
+  
+  // Controlli di integrità essenziali
+  if (!sheetParametri) {
+    throw new Error("❌ Impossibile trovare il foglio '" + nomeSheetParametri + "'.");
+  }
+  if (!sheetAggiornamenti) {
+    throw new Error("❌ Impossibile trovare il foglio '" + nomeSheetAggiornamenti + "'.");
+  }
+
+  return {
+    sheetMaster: sheetMaster,
+    sheetParametri: sheetParametri,
+    sheetAggiornamenti: sheetAggiornamenti,
+    conteggioElaborazioni: 0,
+    conteggioAggiornamenti: 0
+  };
+}
+
+/**
  * Legge una riga specifica di un foglio e restituisce un dizionario (oggetto)
  * che associa l'intestazione della colonna (normalizzata) al valore della cella.
  * 
@@ -26,7 +63,7 @@ function localizzaNomeAttivita(dati) {
   }
   return {
     "riga": riga,
-    "colonna": colonna 
+    "colonna": colonna
   }
 }
 
@@ -63,183 +100,101 @@ const getRowAsDictionaryFast = (dati, coordAttivita, k) => {
  * @param {number} tempoLimiteSecondi - Timeout di sicurezza in secondi (default: 240).
  */
 function sincronizzaBatchMaster() {
-/**
-  maxAggiornamentiPesanti = maxAggiornamentiPesanti || 20;
-  tempoLimiteSecondi = tempoLimiteSecondi || 240;
-  
-  var startTime = new Date().getTime();
-  
-  // Assicurati che MASTER_SPREADSHEET_ID sia definito correttamente nel tuo CONFIG o nelle variabili globali
-  var ssMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
-  var sheetMaster = ssMaster.getSheetByName("Master") || ssMaster.getSheets()[0];
-  
-  // 1. Carica tutto il foglio in memoria in un sol colpo
-  var datiMaster = sheetMaster.getDataRange().getValues();
-  if (datiMaster.length < 2) {
-    Logger.log("ℹ️ Il foglio Master è vuoto.");
-    return;
-  }
-
-  // 2. Trova dinamicamente la riga delle intestazioni usando normalizzaStringa
-  var headerRowIndex = -1;
-  var headers = [];
-  var targetCercato = normalizzaStringa("Nome attività");
-
-  for (var r = 0; r < datiMaster.length; r++) {
-    var rigaCorrente = datiMaster[r];
-    var idxCerca = rigaCorrente.map(function(cell) { 
-      return normalizzaStringa(cell); 
-    }).indexOf(targetCercato);
-    
-    if (idxCerca !== -1) {
-      headerRowIndex = r;
-      headers = rigaCorrente;
-      break;
-    }
-  }
-
-  if (headerRowIndex === -1) {
-    Logger.log("Impossibile trovare la riga delle intestazioni (manca 'Nome attività') nel Master.");
-    return;
-  }
-
-  var idxNomeAttivita = headers.map(function(cell) { 
-    return normalizzaStringa(cell); 
-  }).indexOf(targetCercato);
-
-  var aggiornamentiPesantiEffettivati = 0;
-  var elaborazioniLeggereEffettuate = 0;
-*/
-/**
- * Inizializzazione del timer
- */
+  // Inizializzazione del PropertiesService
+  var props = PropertiesService.getScriptProperties();
+  /**
+   * Inizializzazione del timer
+   */
   tempoLimiteSecondi = 240;
   var startTime = new Date().getTime();
-
-  var n = 21;
+  /**
+   * Genera i contesto con
+   * - l'accesso al foglio master
+   * - l'accesso al foglio parametri
+   * - l'accesso al foglio aggiornamenti
+   * - il conteggio delle elaborazioni effettuate
+   * - il conteggio degli aggiornamenti effettuati (=0)
+   */
+  const ctx = generaContesto();
 
   // 2. Fogli locali del file attivo
-
   Logger.log("Acquisisco come array il foglio locale e il foglio master")
   try {
-    var sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName(CONFIG.MASTER_SHEET_NAME);
-    var datiMaster = sheetMaster.getDataRange().getValues();
-    var sheetParametri = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
-    var datiParametri = sheetParametri.getDataRange().getValues();
+    // var sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName(CONFIG.MASTER_SHEET_NAME);
+    var datiMaster = ctx.sheetMaster.getDataRange().getValues();
+    // var sheetParametri = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
+    var datiParametri = ctx.sheetParametri.getDataRange().getValues();
   } catch {
     Logger.log("❌ Non riesco ad acquisire il foglio locale o il foglio master")
     return;
   }
 
-  Logger.log("Acquisisco le coordinate della cella " + CONFIG.COL_NOME_ATTIVITA + " nell'intestazione dei due array");
+  Logger.log("Acquisisco le coordinate della cella \"" + CONFIG.COL_NOME_ATTIVITA + "\" nell'intestazione dei due array");
   const coordAttivitaMaster = localizzaNomeAttivita(datiMaster);
   const coordAttivitaParametri = localizzaNomeAttivita(datiParametri);
 
-  // 3. Cicla su righe successive
-//  for (var i = coordAttivitaMaster.riga + 1; i < datiMaster.length; i++) {
-  for (var i = n; i < datiMaster.length; i++) {
+  // Legge l'ultima riga salvata (se non esiste, parte dalla riga successiva all'intestazione)
+  const ultimaRigaSalvataStringa = props.getProperty('ULTIMA_RIGA');
+  // Converte in intero e verifica che sia un numero valido maggiore di 0
+  const parsedRiga = parseInt(ultimaRigaSalvataStringa, 10);
+  let ultimaRigaSalvata = !isNaN(parsedRiga) ? parsedRiga : coordAttivitaMaster.riga + 1;
+  // 3. Cicla su righe successive a partire da quella successiva all'ultima salvata
+  //  for (var i = coordAttivitaMaster.riga + 1; i < datiMaster.length; i++) {
+  var i = ultimaRigaSalvata + 1;
+  // var i = 25;
+  while (true) {
     Logger.log("  Elaboro la riga " + (i + 1) + " nel foglio Master");
     Logger.log("  Estraggo la riga del Master come dizionario")
-    const masterRow = {
+    ctx.masterRow = {
       "content": getRowAsDictionaryFast(datiMaster, coordAttivitaMaster, i),
       "index": i
     }
     const nomeAttivita = datiMaster[i][coordAttivitaMaster.colonna];
-    Logger.log("  Estraggo il nome dell'attività: "+ nomeAttivita)
-   if (!nomeAttivita) {
-      continue; // Salta le righe vuote
-    }
+    // Se il nome dell'attività è definito elabora la riga
+    if ( nomeAttivita ) {
+      Logger.log("  Nome dell'attività: " + ctx.nomeAttivita);
+      ctx.nomeAttivita = nomeAttivita;
+      Logger.log("  Calcolo la riga corrispondente nei parametri");
+      let indiceRigaParametri = datiParametri.findIndex(row => row[coordAttivitaParametri.colonna] === nomeAttivita);
+      // Se la riga non esiste la crea
+      if (indiceRigaParametri === -1) {
+        Logger.log("  La riga non esiste, quindi la creo");
+        const numCols = datiParametri[coordAttivitaParametri.riga].length;
+        const nuovaRiga = Array.from({ length: numCols }, (_, index) => index === coordAttivitaParametri.colonna ? nomeAttivita : "");
+        // Qui non è necessario sincronizzare il foglio "Parametri", la riga resta solo nell'array interno
+        datiParametri.push(nuovaRiga);
+        indiceRigaParametri = datiParametri.length - 1;
+      }
+      ctx.parameterRow = {
+        "content": getRowAsDictionaryFast(datiParametri, coordAttivitaParametri, indiceRigaParametri),
+        "index": indiceRigaParametri
+      }
 
-    Logger.log("  Calcolo la riga corrispondente nei parametri");
-    let indiceRigaParametri = datiParametri.findIndex(row => row[coordAttivitaParametri.colonna] === nomeAttivita);
-    // Se la riga non esiste la crea
-    if ( indiceRigaParametri === -1) {
-    Logger.log("  La riga non esiste, quindi la creo");
-      const numCols = datiParametri[coordAttivitaParametri.riga].length;
-      const nuovaRiga = Array.from({ length: numCols }, (_, index) => index === coordAttivitaParametri.colonna ? nomeAttivita : "");
-      // Qui non è necessario sincronizzare il foglio "Parametri", la riga resta solo nell'array interno
-      datiParametri.push(nuovaRiga);
-      indiceRigaParametri = datiParametri.length -1;
+      /**
+       * Esecuzione della sincronizzazione del contenuto relativo ad una attività sul master
+       * con la riga corrispondente nel foglio dei parametri. Se la riga corrispondente non esiste
+       * ancora viene creatia. Eventuali variazioni dei campi del master portano al ricalcolo
+       * della locandina e altre sincronizzazioni.
+       */
+      sincronizzaAttivita(ctx);
+    } else {
+      Logger.log("\"" + CONFIG.COL_NOME_ATTIVITA + "\" non definita nella riga " + ( i + 1 ));
     }
-    const parameterRow = {
-      "content": getRowAsDictionaryFast(datiParametri, coordAttivitaParametri, indiceRigaParametri),
-      "index": indiceRigaParametri
+    i = i + 1;
+    if (i === datiMaster.length) {
+      Logger.log("📍 INTERRUZIONE: Ho raggiunto l'ultima riga");
+      i = coordAttivitaMaster.riga + 1;
+      props.setProperty('ULTIMA_RIGA', i.toString());
+      break;
     }
-
-    /**
-     * Esecuzione della sincronizzazione del contenuto relativo ad una attività sul master
-     * con la riga corrispondente nel foglio dei parametri. Se la riga corrispondente non esiste
-     * ancora viene creatia. Eventuali variazioni dei campi del master portano al ricalcolo
-     * della locandina e altre sincronizzazioni.
-     */
-    sincronizzaAttivita(masterRow, parameterRow, sheetParametri);
-
     // Calcolo tempo di esecuzione ed interruzzione al timeout
     var elapsedTimeSeconds = (new Date().getTime() - startTime) / 1000;
     if (elapsedTimeSeconds > tempoLimiteSecondi) {
-      Logger.log("⏱️ Tempo limite di sicurezza raggiunto (" + elapsedTimeSeconds.toFixed(1) + "s). Interruzione batch.");
+      Logger.log("⏱️ INTERRUZIONE: Ho raggiunto il tempo limite di " + tempoLimiteSecondi.toFixed(1) + "s. Tempo di elaborazione " + elapsedTimeSeconds.toFixed(1) + "s");
+      props.setProperty('ULTIMA_RIGA', i.toString());
       break;
     }
-/**
-    var riga = datiMaster[i];
-    var nomeAttivita = riga[idxNomeAttivita] ? String(riga[idxNomeAttivita]).trim() : "";
-    
-
-
-    // Indice di riga reale nel foglio (1-based)
-    var masterRowIndex = i + 1;
-
-    // Verifichiamo se l'attività esiste già nel foglio "Parametri" locale
-    var localRowIndex = getOrCreateLocalRow(nomeAttivita, false);
-    var esisteLocalmente = (localRowIndex !== null && localRowIndex !== undefined && localRowIndex > 0);
-
-    var digestUguale = false;
-    if (esisteLocalmente) {
-      try {
-        digestUguale = verificaDigestAttivita(nomeAttivita);
-      } catch (err) {
-        Logger.log("⚠️ Impossibile verificare il digest per '" + nomeAttivita + "': " + err.message);
-        digestUguale = false;
-      }
-    }
-
-    try {
-
-      var masterRow = {
-        content: getRowAsDictionaryFast(datiMaster, masterRowIndex),
-        index: masterRowIndex
-      }
-      var nomeAttivita= masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-      var parameterRow = getRowAsDictionaryByNameFast(datiParametri,nomeAttivita);
-
-      var localCTX = {
-        "masterRow": masterRow,
-        "parameterRow": parmaeterRoad,
-        "nomeAttivita": nomeAttivita
-      }
-
-      // Esegue sempre la sincronizzazione passando l'indice della riga
-      sincronizzaAttivita(masterRowIndex);
-
-      // Classificazione ai fini del budget
-      if (esisteLocalmente && digestUguale) {
-        // Esisteva già ed il digest è identico -> Elaborazione leggera (conta 0)
-        elaborazioniLeggereEffettuate++;
-      } else {
-        // Nuova attività o digest cambiato -> Pesante (consuma 1 unità del budget)
-        aggiornamentiPesantiEffettivati++;
-        var motivo = !esisteLocalmente ? "nuova attività da creare" : "digest cambiato";
-        Logger.log("🔄 Sincronizzazione pesante (" + motivo + ") per: " + nomeAttivita + " (Budget: " + aggiornamentiPesantiEffettivati + "/" + maxAggiornamentiPesanti + ")");
-        
-        if (aggiornamentiPesantiEffettivati >= maxAggiornamentiPesanti) {
-          Logger.log("🛑 Raggiunto il budget massimo di sincronizzazioni pesanti.");
-          break;
-        }
-      }
-    } catch (err) {
-      Logger.log("❌ Errore durante la sincronizzazione dell'attività '" + nomeAttivita + "': " + err.message);
-    }
-    */
   }
-  // Logger.log("📊 Riepilogo Batch: Eseguite " + aggiornamentiPesantiEffettivati + " pesanti e " + elaborazioniLeggereEffettuate + " leggere.");
+  Logger.log("📊 Riepilogo Batch: Eseguiti " + ctx.conteggioAggiornamenti + " aggiornamenti e " + ctx.conteggioElaborazioni + " scansioni in " + elapsedTimeSeconds.toFixed(1) + "s");
 }
+
