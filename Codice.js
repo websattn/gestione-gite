@@ -6,25 +6,43 @@
 var CONFIG = {
   // Nomi di fogli e colonne locali ("Parametri")
   SHEET_PARAMETRI: "Parametri",
-  COL_NOME_ATTIVITA: "Nome attività",
+  SHEET_AGGIORNAMENTI: "Aggiornamenti",
   COL_DATA: "Data",
+  COL_NOME_ATTIVITA: "Nome attività",
   COL_DIGEST: "Digest",
+  COL_LOCANDINA: "Locandina",
   COL_ISCRIZIONE: "Iscrizione",
   COL_AGGIORNAMENTI: "Aggiornamenti",
-  COL_LOCANDINA: "Locandina",
-  COL_PROPONENTE: "Proposto da",
-  COL_INFO_ISCRIZIONE: "Info iscrizione",
-  COL_DESCRIZIONE: "Descrizione in breve",
-  COL_LUOGO: "Catena/Luogo",
   COL_CALENDARIO: "Calendario",
-  
-  // Id spreadsheet master
+
+  /**
+   * Questo è l'archivio singleton, solo una gita
+   */
+  // MASTER_SPREADSHEET_ID: "1LseSuwWdkHbpHN5Yldr9dCxYKaTHChr32byA8_3gMD0",
+  /**
+   * Questo è l'archivio fasullo, con i miei test
+   */
   // MASTER_SPREADSHEET_ID: "1iI3Wg3YCWHluZci9vbT7mimoYdUZp0rIpS7-k2RafI8",
+  /**
+   * Questo è l'archivio vero, in sola lettura
+   */
   MASTER_SPREADSHEET_ID: "1puJFf48GYcLA_m3367Op7O7nc6ya4AejCZ9d4M9viC8",
   // Nome del foglio nel Master
   MASTER_SHEET_NAME: "Gite",
   MASTER_MAX_PROLOGUE_LINES: 20,
+
+  // Nomi di colonne nel Master
+  COL_PROPONENTE: "Proposto da",
+  COL_INFO_ISCRIZIONE: "Info iscrizione",
+  COL_DESCRIZIONE: "Descrizione in breve",
+  COL_LUOGO: "Catena/Luogo",
   
+  // Nomi nel foglio delle iscrizioni
+  COL_EMAIL_PARTECIPANTE: "Indirizzo email",
+
+  // Nomi nel foglio degli aggiornamenti
+  COL_TESTO_AGGIORNAMENTO: "Aggiornamento",
+
   // Nomi delle cartelle in Google Drive
   ROOT_FOLDER: "V_0.3",
   SUB_TEMPLATE: "Template",
@@ -402,124 +420,6 @@ function formattaDataOra(valoreGrezzo) {
   return "";
 }
 
-
-/**
- * Invia un'email di compendio all'utente registrato nella colonna "Proposto da" del Master,
- * riassumendo i parametri dal foglio Parametri e trasformando al volo l'URL del modulo d'iscrizione in modalità edit.
- */
-function inviaEmailCompendioAttivita(nomeAttivita) {
-  if (!nomeAttivita || typeof nomeAttivita !== 'string') {
-    Logger.log("ERRORE: Nome attività non valido per l'invio dell'email.");
-    return;
-  }
-  nomeAttivita = nomeAttivita.trim();
-  Logger.log("=== AVVIO INVIO EMAIL COMPENDIO PER: " + nomeAttivita + " ===");
-
-  try {
-    // 1. Recupera la riga dal foglio Parametri
-    var ssParametri = SpreadsheetApp.getActiveSpreadsheet();
-    var sheetParametri = ssParametri.getSheetByName(CONFIG.SHEET_PARAMETRI);
-    var rowParametri = getRowAsDictionaryByName(sheetParametri, nomeAttivita);
-    if (!rowParametri) {
-      throw new Error("Attività non trovata nel foglio Parametri: " + nomeAttivita);
-    }
-    
-    // 2. Recupera la riga dal foglio Master per trovare l'email del proponente
-    var ssMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID);
-    var sheetMaster = ssMaster.getSheetByName(CONFIG.MASTER_SHEET_NAME);
-    var rowMaster = getRowAsDictionaryByName(sheetMaster, nomeAttivita);
-    if (!rowMaster) {
-      throw new Error("Attività non trovata nel foglio Master: " + nomeAttivita);
-    }
-
-    // 3. Cerca la colonna "Proposto da" nel Master
-    var emailDestinatario = "";
-    for (var key in rowMaster) {
-      var keyNorm = normalizzaStringa(key);
-      if (keyNorm === "proposto_da" || keyNorm === "proponente") {
-        emailDestinatario = rowMaster[key];
-        break;
-      }
-    }
-
-    if (!emailDestinatario || typeof emailDestinatario !== 'string' || emailDestinatario.indexOf('@') === -1) {
-      throw new Error("Email del proponente non trovata o non valida nella colonna 'Proposto da' per l'attività: " + nomeAttivita);
-    }
-
-    // Helper interno incapsulato per convertire l'URL del form in modalità edit
-    var convertiUrlFormInEdit = function(urlForm) {
-      if (!urlForm || typeof urlForm !== 'string') return urlForm;
-      if (urlForm.indexOf('viewform') !== -1) {
-        return urlForm.replace('viewform', 'edit');
-      }
-      return urlForm;
-    };
-
-    // 4. Genera dinamicamente la lista HTML dei parametri (il compendio)
-    var htmlCompendio = '<table style="width: 100%; border-collapse: collapse; font-size: 13px;">';
-    for (var paramKey in rowParametri) {
-      var valoreVisualizzato = rowParametri[paramKey];
-      
-      // Se la chiave si riferisce al modulo di iscrizione/form, trasformiamo l'URL localmente solo per l'email
-      var keyNorm = normalizzaStringa(paramKey);
-      if ((keyNorm.indexOf("iscrizione") !== -1 || keyNorm.indexOf("form") !== -1) && 
-          typeof valoreVisualizzato === 'string' && valoreVisualizzato.indexOf('viewform') !== -1) {
-        
-        var urlEdit = convertiUrlFormInEdit(valoreVisualizzato);
-        valoreVisualizzato = '<a href="' + urlEdit + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">Modifica Modulo Iscrizione</a>';
-      }
-
-      htmlCompendio += '<tr style="border-bottom: 1px solid #ddd;">' +
-                       '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;">' + paramKey + '</td>' +
-                       '<td style="padding: 8px; color: #555;">' + (valoreVisualizzato !== "" ? valoreVisualizzato : '-') + '</td>' +
-                       '</tr>';
-    }
-    htmlCompendio += '</table>';
-
-    // 5. Costruisci il template dell'email
-    var oggettoEmail = "Compendio e Stato Attività: " + nomeAttivita;
-    
-    var htmlBody = '<div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden;">' +
-      
-      // Intestazione Email
-      '<div style="background-color: #2980b9; color: #ffffff; padding: 20px; text-align: center;">' +
-        '<h2 style="margin: 0; font-size: 20px;">Compendio Parametri Attività</h2>' +
-        '<p style="margin: 5px 0 0 0; font-size: 14px; opacity: 0.9;">' + nomeAttivita + '</p>' +
-      '</div>' +
-      
-      // Corpo del messaggio
-      '<div style="padding: 20px; background-color: #ffffff;">' +
-        '<p>Gentile proponente,</p>' +
-        '<p>Di seguito ti riepiloghiamo il compendio aggiornato dei parametri registrati a sistema per la tua escursione:</p>' +
-        
-        // Box Compendio Tabellare
-        '<div style="background-color: #fcfcfc; border: 1px solid #e8e8e8; border-radius: 4px; padding: 10px; margin: 20px 0;">' +
-          htmlCompendio +
-        '</div>' +
-        
-        '<p style="font-size: 13px; color: #666;">Se riscontri inesattezze o necessiti di variazioni, ti invitiamo a contattare la segreteria o ad aggiornare i dati sul foglio Master.</p>' +
-      '</div>' +
-      
-      // Piè di pagina
-      '<div style="background-color: #f4f6f7; padding: 12px; text-align: center; font-size: 11px; color: #7f8c8d; border-top: 1px solid #e0e0e0;">' +
-        'Messaggio generato automaticamente dal sistema di gestione attività.' +
-      '</div>' +
-      
-    '</div>';
-
-    // 6. Invio dell'email
-    MailApp.sendEmail({
-      to: emailDestinatario,
-      subject: oggettoEmail,
-      htmlBody: htmlBody
-    });
-
-    Logger.log("SUCCESS: Email di compendio inviata a " + emailDestinatario + " per l'attività '" + nomeAttivita + "'.");
-
-  } catch (err) {
-    Logger.log("ERRORE durante l'invio dell'email per '" + nomeAttivita + "': " + err.message);
-  }
-}
 
 /**
 * =============================================

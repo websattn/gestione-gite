@@ -101,12 +101,13 @@ const getRowAsDictionaryFast = (dati, coordAttivita, k) => {
  */
 function sincronizzaBatchMaster() {
   // Inizializzazione del PropertiesService
-  var props = PropertiesService.getScriptProperties();
+  const props = PropertiesService.getScriptProperties();
   /**
    * Inizializzazione del timer
    */
-  tempoLimiteSecondi = 240;
-  var startTime = new Date().getTime();
+  const tempoLimiteSecondi = 240;
+  const startTime = new Date().getTime();
+  var elapsedTimeSeconds = 0;
   /**
    * Genera i contesto con
    * - l'accesso al foglio master
@@ -129,6 +130,9 @@ function sincronizzaBatchMaster() {
     return;
   }
 
+  // ============================
+  // ATTENZIONE: QUI LE RIGHE SONO QUELLE 0-BASED DELL'ARRAY. LA RIGA 1-BASED NEL FOGLIO SI OTTIENE AGGIUNGENDO 1
+  // ============================
   Logger.log("Acquisisco le coordinate della cella \"" + CONFIG.COL_NOME_ATTIVITA + "\" nell'intestazione dei due array");
   const coordAttivitaMaster = localizzaNomeAttivita(datiMaster);
   const coordAttivitaParametri = localizzaNomeAttivita(datiParametri);
@@ -137,11 +141,11 @@ function sincronizzaBatchMaster() {
   const ultimaRigaSalvataStringa = props.getProperty('ULTIMA_RIGA');
   // Converte in intero e verifica che sia un numero valido maggiore di 0
   const parsedRiga = parseInt(ultimaRigaSalvataStringa, 10);
-  let ultimaRigaSalvata = !isNaN(parsedRiga) ? parsedRiga : coordAttivitaMaster.riga + 1;
+  let ultimaRigaSalvata = ( !isNaN(parsedRiga) && parsedRiga >= coordAttivitaMaster.riga ) ? parsedRiga : coordAttivitaMaster.riga;
   // 3. Cicla su righe successive a partire da quella successiva all'ultima salvata
   //  for (var i = coordAttivitaMaster.riga + 1; i < datiMaster.length; i++) {
   var i = ultimaRigaSalvata + 1;
-  // var i = 25;
+  var i = 7; // Prima riga del foglio, riga 8
   while (true) {
     Logger.log("  Elaboro la riga " + (i + 1) + " nel foglio Master");
     Logger.log("  Estraggo la riga del Master come dizionario")
@@ -188,7 +192,7 @@ function sincronizzaBatchMaster() {
       break;
     }
     // Calcolo tempo di esecuzione ed interruzzione al timeout
-    var elapsedTimeSeconds = (new Date().getTime() - startTime) / 1000;
+    elapsedTimeSeconds = (new Date().getTime() - startTime) / 1000;
     if (elapsedTimeSeconds > tempoLimiteSecondi) {
       Logger.log("⏱️ INTERRUZIONE: Ho raggiunto il tempo limite di " + tempoLimiteSecondi.toFixed(1) + "s. Tempo di elaborazione " + elapsedTimeSeconds.toFixed(1) + "s");
       props.setProperty('ULTIMA_RIGA', i.toString());

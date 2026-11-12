@@ -118,8 +118,10 @@ function generaLocandina(ctx) {
     while (existingFiles.hasNext()) {
       existingFiles.next().setTrashed(true);
     }
-    // Crea il nuovo pdf e restituisce la URL
+    // Crea il nuovo pdf e lo rende leggibile a tutti
     const pdfFile = targetFolder.createFile(pdfBlob);
+    pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    // Restituisce la URL del file
     return pdfFile.getUrl();
   }
 

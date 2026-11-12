@@ -6,34 +6,83 @@ function onAggiornamentoFormSubmit(e) {
     Logger.log("⚠️ L'evento di form submit non contiene dati validi.");
     return;
   }
-
+  // Estrazione dei campi nel modulo consegnato
   var valori = e.namedValues;
+  try {
+    var nomeAttivita = String(valori[CONFIG.COL_NOME_ATTIVITA][0]);
+    var testoAggiornamento = String(valori[CONFIG.COL_TESTO_AGGIORNAMENTO][0]);
+    // intercetta campi vuoti, anche se impossibile se il modulo è ben fatto
+    if (!nomeAttivita || !nomeAttivita[0] || !testoAggiornamento || !testoAggiornamento[0]) {
+      throw new Error("Dati mancanti");
+    }
+  } catch (e) {
+    // Fallisce solo se il modulo è fatto male
+    throw new Error("❌ Errore critico: l'evento non contiene le informazioni attese");
+  }
+  Logger.log("🚀 Ricevuto aggiornamento per l'attività: " + nomeAttivita);
+  Logger.log("   Ricostruisco la lista dei partecipanti");
+  // Recupera i dati nelo sheet dei parametri
+  const sheetParametri = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
+  const datiParametri = sheetParametri.getDataRange().getValues();
+  // Calcola le coordinate dell'intestazione
+  const coordAttivitaParametri = localizzaNomeAttivita(datiParametri);
+  // Trova la riga corrispndente all'attività indicata nel modulo
+  const indiceRigaParametri = datiParametri.findIndex(row => row[coordAttivitaParametri.colonna] === nomeAttivita);
+  // Costruisce il dizionario intestazione -> riga dei parametri per l'attività indicata 
+  const parameterRow = getRowAsDictionaryFast(datiParametri, coordAttivitaParametri, indiceRigaParametri)
+  // Recupera la URL del modulo di iscrizione dai parametri
+  const urlIscrizione = parameterRow[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
+  // Accede allo spreadsheet con le risposte dei partecipanti
+  const idFormIscrizione = urlIscrizione.match(/\/d\/([a-zA-Z0-9-_]+)/)[1];
+  const form = FormApp.openById(idFormIscrizione);
+  const idFoglioIscritti = form.getDestinationId();
+  // Accede al foglio con le risposte dei partecipanti
+  const spreadsheetIscrizioni = SpreadsheetApp.openById(idFoglioIscritti);
+  const foglioIscrizioni = spreadsheetIscrizioni.getSheets()[0];
+  const datiIscrizioni = foglioIscrizioni.getDataRange().getValues();
+  // Cerca la riga con gli header (dovrebbe essere la prima)
+  let colonnaEmail = -1;
+  const rigaEmail = datiIscrizioni.findIndex(row => {
+    colonnaEmail = row.findIndex(cell => normalizzaStringa(cell) === normalizzaStringa(CONFIG.COL_EMAIL_PARTECIPANTE));
+    return colonnaEmail !== -1; // Interrompe la ricerca appena trova la riga con la colonna valida
+  });
+  if (colonnaEmail === -1) {
+    throw new Error(`❌ Errore critico: impossibile trovare la colonna "${CONFIG.COL_EMAIL_PARTECIPANTE}" nel foglio di lavoro.`);
+  }
+  // Estrae la colonna degli iscritti (senza ripetizioni) 
+  const iscritti = [...new Set(datiIscrizioni.slice(rigaEmail + 1).map(row => row[colonnaEmail]))];
+  Logger.log("  Ho generato l'elenco di " + iscritti.length + " indirizzi email");
+  // Ripulisco da eventuali problemi e converto in stringa di nomi separati da ,
+  const stringaIscritti = iscritti.filter(email => email && email.trim() !== "").join(",");
 
-  // Campi fissi ed esatti del form di aggiornamento
-  var campoNomeAttivita = "Nome attività";
-  var campoAggiornamento = "Aggiornamento";
+  // Costruisce il corpo del messaggio
+  var oggetto = "Aggiornamento Escursione " + nomeAttivita;
+  var corpoMessaggio = "Ciao!\n\n" +
+    "Ti segnaliamo un aggiornamento all'attività a cui sei iscritto:\n" +
+    "📌 " + nomeAttivita + "\n\n" +
+    "Dettagli della modifica:\n" +
+    "----------------------------------------\n" +
+    testoAggiornamento + "\n" +
+    "----------------------------------------\n\n" +
+    "Cordiali saluti \n SAT - sezione di Trento";
+  Logger.log(corpoMessaggio);
 
-  if (!valori[campoNomeAttivita] || !valori[campoAggiornamento]) {
-    throw new Error("GRAVE PROBLEMA: Nel modulo di aggiornamento mancano i campi obbligatori '" + campoNomeAttivita + "' o '" + campoAggiornamento + "'.");
+  try {
+    GmailApp.sendEmail(Session.getActiveUser().getEmail(), oggetto, corpoMessaggio, {
+//      GmailApp.sendEmail("i.martignoni@gmail.com", oggetto, corpoMessaggio, {
+      bcc: stringaIscritti,
+      name: "Segreteria Escursioni"
+    });
+    Logger.log("✅ Notifica immediata inviata con successo a " + iscritti.length + " iscritti.");
+  } catch (err) {
+    throw new Error("❌ Errore durante l'invio della mail: " + err.message);
   }
 
-  var nomeAttivita = String(valori[campoNomeAttivita][0]).trim();
-  var testoAggiornamento = String(valori[campoAggiornamento][0]).trim();
 
-  Logger.log("🚀 Ricevuto aggiornamento immediato per l'attività: " + nomeAttivita);
-
-  // 1. Trova la riga nel foglio "Parametri" (ora nello stesso file!)
-  var localRowIndex = getOrCreateLocalRow(nomeAttivita, false);
-  if (!localRowIndex) {
-    Logger.log("❌ Impossibile trovare la riga nei Parametri per l'attività: " + nomeAttivita);
-    return;
-  }
-
+  // Questo potrebbe non servire (c'è il conteggio degli aggiornamenti)
+  // Bisogna creare l'ambiente locale per invalidare il digest, e poi scaricare la lista degli iscritti 
   // 2. Invalida il digest nel foglio Parametri per forzare la sincronizzazione asincrona della locandina
-  invalidaDigest(nomeAttivita, localRowIndex);
-
-  // 3. Invia IMMEDIATAMENTE la mail di notifica a tutti gli iscritti
-  inviaNotificaImmediataAiscritti(localRowIndex, testoAggiornamento, nomeAttivita);
+  //invalidaDigest(nomeAttivita, localRowIndex);
 }
 
 /**
@@ -45,108 +94,23 @@ function invalidaDigest(nomeAttivita, localRowIndex) {
   Logger.log("🔄 Digest invalidato per l'attività: " + nomeAttivita);
 }
 
-/**
- * Invia subito la notifica agli iscritti leggendo dal modulo di iscrizione dell'attività.
- */
-function inviaNotificaImmediataAiscritti(localRowIndex, testoAggiornamento, nomeAttivita) {
-  var urlIscrizione = getParameterByName(localRowIndex, CONFIG.COL_ISCRIZIONE);
-  if (!urlIscrizione) {
-    Logger.log("⚠️ Nessun modulo di iscrizione trovato per l'attività: " + nomeAttivita);
-    return;
-  }
 
-  var formId = estraiIdFormDaUrl(urlIscrizione);
-  if (!formId) return;
 
-  var form = FormApp.openById(formId);
-  var destinationId = form.getDestinationId();
-  if (!destinationId) {
-    Logger.log("ℹ️ Nessun foglio di risposta collegato al modulo di iscrizione.");
-    return;
-  }
-
-  var spreadsheetRisposte = SpreadsheetApp.openById(destinationId);
-  var sheetRisposte = spreadsheetRisposte.getSheets()[0];
-  var datiRisposte = sheetRisposte.getDataRange().getValues();
-
-  if (datiRisposte.length <= 1) {
-    Logger.log("ℹ️ Nessun iscritto presente al momento.");
-    return;
-  }
-
-  // Controllo rigoroso della colonna "Indirizzo email"
-  var intestazioni = datiRisposte[0];
-  var colEmailIdx = -1;
-  for (var c = 0; c < intestazioni.length; c++) {
-    if (String(intestazioni[c]).trim() === "Indirizzo email") {
-      colEmailIdx = c;
-      break;
-    }
-  }
-
-  if (colEmailIdx === -1) {
-    throw new Error("GRAVE PROBLEMA: La colonna 'Indirizzo email' non è presente nel foglio delle risposte del modulo di iscrizione.");
-  }
-
-  // Estrazione email uniche
-  var emailSet = {};
-  for (var r = 1; r < datiRisposte.length; r++) {
-    var email = String(datiRisposte[r][colEmailIdx]).trim();
-    if (email && email.indexOf("@") > -1) {
-      emailSet[email] = true;
-    }
-  }
-  var listaEmail = Object.keys(emailSet);
-
-  if (listaEmail.length === 0) {
-    Logger.log("ℹ️ Nessun indirizzo email valido tra gli iscritti.");
-    return;
-  }
-
-  var oggetto = "Aggiornamento urgente - Escursione: " + nomeAttivita;
-  var corpoMessaggio = "Ciao!\n\n" +
-    "Ti segnaliamo un aggiornamento importante inviato dall'organizzatore per l'attività:\n" +
-    "📌 " + nomeAttivita + "\n\n" +
-    "Dettagli della modifica:\n" +
-    "----------------------------------------\n" +
-    testoAggiornamento + "\n" +
-    "----------------------------------------\n\n" +
-    "Cordiali saluti,\nL'organizzazione";
-
-  /**
-   * try {
-   *   GmailApp.sendEmail(Session.getActiveUser().getEmail(), oggetto, corpoMessaggio, {
-   *     bcc: listaEmail.join(","),
-   *     name: "Segreteria Escursioni"
-   *   });
-   *  Logger.log("✅ Notifica immediata inviata con successo a " + listaEmail.length + " iscritti.");
-   * } catch (err) {
-   * Logger.log("❌ Errore durante l'invio della mail: " + err.message);
-   * }
-  */
-}
-
-function estraiIdFormDaUrl(url) {
-  var match = url.match(/\/d\/([a-zA-Z0-9-_]+)/);
-  return match ? match[1] : null;
-}
-
-function testOnAggiornamentoFormSubmit() {
-  // 1. Creiamo un oggetto evento "finto" che replica esattamente la struttura di un FormSubmit
-  var mockEvent = {
+function testFormSubmitInDebug() {
+  // Simula l'oggetto 'e' che Google invia quando un utente compila il Form
+  const mockEvent = {
+    // Le chiavi corrispondono alle esatte domande (titoli dei campi) del tuo Google Form
     namedValues: {
-      "Informazioni cronologiche": [new Date().toLocaleString()],
-      "Indirizzo email": ["tuamail@test.com"],
-      // IMPORTANTE: Metti qui il nome esatto di un'attività realmente esistente nel tuo foglio Parametri
-      "Nome attività": ["30° raduno sci alpinistico ai Piedi del Vioz"], 
-      "Aggiornamento": ["Test di prova: la partenza è anticipata alle ore 7:00 a causa delle previsioni meteo."]
-    }
+      "Informazioni cronologiche": ["11/06/2026 18:30:00"],
+      "Indirizzo email": ["augusto.ciuffoletti@gmail.com"],
+      "Nome attività": ["Malga Primaluna di Sopra"],
+      "Aggiornamento": ["Invio di test"]
+    },
+
+    // (Facoltativo) Se nel codice usi e.range per leggere o scrivere sulla riga del foglio collegato
+    range: SpreadsheetApp.getActiveSpreadsheet().getActiveSheet().getRange("A2:D2")
   };
 
-  Logger.log("🧪 Avvio test manuale di onAggiornamentoFormSubmit...");
-
-  // 2. Chiamiamo la funzione reale passandole l'evento finto
+  // Chiama la tua funzione reale passandole l'evento fittizio
   onAggiornamentoFormSubmit(mockEvent);
-  
-  Logger.log("🏁 Test completato.");
 }

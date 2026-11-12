@@ -35,7 +35,7 @@ function sincronizzaAttivita(ctx) {
   }
 
   // Step 5: Verifica allineamento
-  Logger.log("  Verifica dell'aggiornamento (digest)")
+  Logger.log("  Ricalcola il digest e verifica dell'aggiornamento")
   if ( !verificaDigestAttivita(ctx) ) {
     Logger.log("  Il digest è cambiato, procedo ad aggiornare i parametri e le risorse");
 
@@ -52,32 +52,44 @@ function sincronizzaAttivita(ctx) {
       Logger.log("    Problemi nell'aggiornamento del modulo di iscrizione");
     }
 
-    // Step 4: Ricrea la locandina
+    // Ricrea la locandina
     Logger.log("  Step 5: Generazione della locandina");
     if ( ! generaLocandina(ctx) ) {
       Logger.log("  Errore durante la generazione della locandina.");
     }
 
-    // STEP 4: Sincronizzazione con Google Calendar ---
+    // Sincronizzazione con Google Calendar ---
     // Questa dovrebbe essere la struttura tipica con il controllo dell'output 
     // e delle eccezioni
     Logger.log("    Step 6: Sincronizzazione evento nel Calendario di Google");
     try {
       if (sincronizzaEventoCalendario(ctx)) {
-        Logger.log("    Step 6: Evento calendar sincronizzato con successo (ID: " + eventId + ").");
+        Logger.log("    Evento calendar sincronizzato con successo (ID: " + eventId + ").");
       } else {
-        Logger.log("    Step 6: Sincronizzazione calendario saltata o non riuscita.");
+        Logger.log("    Sincronizzazione calendario saltata o non riuscita.");
       }
     } catch (calErr) {
       Logger.log("    ❌ Errore critico durante la sincronizzazione del calendario: " + calErr.message);
     }
 
+    try {
+      if (inviaEmailCompendioAttivita(ctx)) {
+        Logger.log("    Mail di compendio inviata");
+      } else {
+        Logger.log("    Invio della mail di compendio saltata o non riuscita.");
+      }
+    } catch (e) {
+      Logger.log("    ❌ Errore critico durante l'invio del compendio: " + e.message);
+    }
+
     ctx.conteggioAggiornamenti = ctx.conteggioAggiornamenti + 1;
   } else {
-    Logger.log("  Il digest non è cambiato, generazione locandina saltata.");
+    Logger.log("  Il digest non è cambiato: evito l'aggiornamento delle risorse");
   }
-  // B. Ricalcola il digest dal Master e lo aggiorna su Parametri (COMMIT)
-  aggiornaDigest(ctx, ctx.parameterRow.index);
+  // B. 
+  Logger.log("  COMMIT: copia il dizionario nella riga del foglio");
+  //aggiornaDigest(ctx, ctx.parameterRow.index);
+  syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
 
   ctx.conteggioElaborazioni = ctx.conteggioElaborazioni + 1;
   Logger.log("=== FINE SINCRONIZZAZIONE: " + ctx.nomeAttivita + " ===");
@@ -193,6 +205,7 @@ function generaURLModuloAggiornamento(ctx) {
  */
 function verificaDigestAttivita(ctx) {
   const nomeAttivita = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
+  const digestPrecedente = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DIGEST)];
   // Aggiungo il numero di aggiornamenti ai valori della riga del master
   const rowConAggiornamenti = {
     ...ctx.masterRow.content,
@@ -200,7 +213,7 @@ function verificaDigestAttivita(ctx) {
   };
   // Calcolo del digest attuale e recupero del precedente
   const digestAttuale = calcolaDigestDaStringa(JSON.stringify(Object.values(rowConAggiornamenti)));
-  const digestPrecedente = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DIGEST)];
+  ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DIGEST)] = digestAttuale
 
   return (digestAttuale === digestPrecedente);
 }
@@ -235,9 +248,9 @@ function aggiornaFormIscrizione(ctx) {
     if (emailEditor !== proprietarioForm && emailEditor !== utenteEsecutore) {
       try {
         fileModuloIscrizione.removeEditor(emailEditor);
-        Logger.log("Form - Rimosso permesso di editor precedente a: " + emailEditor);
+        Logger.log("    Form - Rimosso permesso di editor precedente a: " + emailEditor);
       } catch (errRem) {
-        Logger.log("Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
+        Logger.log("    Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
       }
     }
   }
@@ -245,13 +258,21 @@ function aggiornaFormIscrizione(ctx) {
   // Legge il Master per trovare il proponente (o la sua email)
   const masterRow = getRowAsDictionaryByName(ctx.sheetMaster, normalizzaStringa(nomeAttivita));
   const referente = masterRow.content[normalizzaStringa(CONFIG.COL_PROPONENTE)];
-  const emailReferente = "";
+  var emailReferente = "";
+  // Aggiunge il referente come editor (deve poter aggiungere/modificare domande)
   if (!referente || referente.indexOf('@') === -1) {
-    Logger.log("Colonna 'proposto_da' vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
+    Logger.log("    Colonna 'proposto_da' vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
   } else {
     emailReferente = referente;
-    fileModuloIscrizione.addEditor(emailReferente);
-    Logger.log("Form - Permessi di Editor assegnati a: " + emailReferente);
+    const user = {
+      role: 'writer', // 'writer' per editor, 'reader' per visualizzatore
+      type: 'user',
+      value: emailReferente
+    };
+    // Inserisce i permessi senza notificare via email
+    Drive.Permissions.insert(user, formId, { sendNotificationEmails: false });
+//    fileModuloIscrizione.addEditor(emailReferente, {sendNotificationEmails: false});
+    Logger.log("    Form - Permessi di Editor assegnati a: " + emailReferente);
   }
 
   // ==========================================
@@ -269,19 +290,27 @@ function aggiornaFormIscrizione(ctx) {
       if (emailEditorSheet !== proprietarioSheet && emailEditorSheet !== utenteEsecutore) {
         try {
           sheetFile.removeEditor(emailEditorSheet);
-          Logger.log("Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
+          Logger.log("    Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
         } catch (errRemSheet) {
-          Logger.log("Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
+          Logger.log("    Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
         }
       }
     }
-    // Aggiunge come editor il referente trovato nel master
+    // Aggiunge come editor il referente trovato nel master (deve poter eliminare iscritti o aggiungerne a mano)
     if (emailReferente != "" && !emailReferente !== proprietarioSheet && emailReferente !== utenteEsecutore) {
-      sheetFile.addEditor(emailReferente);
-      Logger.log("Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
+    const user = {
+      role: 'writer', // 'writer' per editor, 'reader' per visualizzatore
+      type: 'user',
+      value: emailReferente
+    };
+    // Inserisce i permessi senza notificare via email
+    Drive.Permissions.insert(user, responseSheetId, { sendNotificationEmails: false });
+    //  sheetFile.addEditor(emailReferente, {sendNotificationEmails: false});
+    
+      Logger.log("    Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
     }
   } else {
-    throw new Error("Nessun Google Sheet di destinazione collegato trovato per il form: " + idModuloIscrizioni);
+    throw new Error("    Nessun Google Sheet di destinazione collegato trovato per il form: " + idModuloIscrizioni);
   }
   // Legge anche le informazioni da inserire come commento alle "Note"
   const infoIscrizione = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_INFO_ISCRIZIONE)];
@@ -291,7 +320,7 @@ function aggiornaFormIscrizione(ctx) {
   if (noteItem && infoIscrizione !== "") {
     noteItem.setHelpText(infoIscrizione);
   } else {
-    throw new Error("Errore compilando il campo \"Note\" del modulo di iscrizione");
+    throw new Error("    Errore compilando il campo \"Note\" del modulo di iscrizione");
   }
   return urlIscrizione;
 }
@@ -429,4 +458,100 @@ function aggiornaDigest(ctx) {
   ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DIGEST)] = digestAttuale;
   // Sincronizzazione di commit
   syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
+}
+
+/**
+ * Invia un'email di compendio all'utente registrato nella colonna "Proposto da" del Master,
+ * riassumendo i parametri dal foglio Parametri e trasformando al volo l'URL del modulo d'iscrizione in modalità edit.
+ */
+function inviaEmailCompendioAttivita(ctx) {
+  Logger.log("    Invi emeil di compendio per: " + ctx.nomeAttivita);
+
+  const emailReferente = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_PROPONENTE)];
+  if (!emailReferente || typeof emailReferente !== 'string' || emailReferente.indexOf('@') === -1) {
+    throw new Error("Email del referente non trovata o non valida nella colonna 'Proposto da' per l'attività: " + ctx.nomeAttivita);
+  }
+
+  try {
+    // 4. Genera dinamicamente la lista HTML dei parametri (il compendio)
+    var htmlCompendio = '<table style="width: 100%; border-collapse: collapse; font-size: 13px;">';
+    
+    // LOCANDINA
+    const urlLocandina = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_LOCANDINA)];
+    const linkLocandina = '<a href="' + urlLocandina + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">La locandina dell\'evento</a>';
+    htmlCompendio += '<tr style="border-bottom: 1px solid #ddd;">' +
+      '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Locandina </td>' +
+      '<td style="padding: 8px; color: #555;">' + (linkLocandina !== "" ? linkLocandina : '-') + '</td>' +
+      '</tr>';
+    
+    // MODULO AGGIORNAMENTI
+    const urlAggiornamenti = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_AGGIORNAMENTI)];
+    const linkAggiornamenti = '<a href="' + urlAggiornamenti + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">Il modulo per inviare aggiornamenti</a>';
+    htmlCompendio += '<tr style="border-bottom: 1px solid #ddd;">' +
+      '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Aggiornamenti </td>' +
+      '<td style="padding: 8px; color: #555;">' + (linkAggiornamenti !== "" ? linkAggiornamenti : '-') + '</td>' +
+      '</tr>';
+    
+    // MODULO ISCRIZIONE
+    const urlIscrizione = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
+    const urlEdit = urlIscrizione.replace('viewform', 'edit');
+    const linkIscrizione = '<a href="' + urlEdit + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">Il modulo di iscrizione</a>';
+    htmlCompendio += '<tr style="border-bottom: 1px solid #ddd;">' +
+      '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Iscrizione </td>' +
+      '<td style="padding: 8px; color: #555;">' + (linkIscrizione !== "" ? linkIscrizione : '-') + '</td>' +
+      '</tr>';
+    
+    // FOGLIO RISPOSTE ISCRITTI
+    const sheetId = FormApp.openByUrl(urlIscrizione).getDestinationId();
+    const urlIscritti = `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
+    const linkIscritti = '<a href="' + urlIscritti + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">Il modulo di iscrizione</a>';
+    htmlCompendio += '<tr style="border-bottom: 1px solid #ddd;">' +
+      '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Iscritti </td>' +
+      '<td style="padding: 8px; color: #555;">' + (linkIscritti !== "" ? linkIscritti : '-') + '</td>' +
+      '</tr>';
+
+    htmlCompendio += '</table>';
+    // 5. Costruisci il template dell'email
+    const oggettoEmail = "Compendio e Stato Attività: " + ctx.nomeAttivita;
+    
+    const htmlBody = '<div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden;">' +
+      
+      // Intestazione Email
+      '<div style="background-color: #2980b9; color: #ffffff; padding: 20px; text-align: center;">' +
+        '<h2 style="margin: 0; font-size: 20px;">Compendio Parametri Attività</h2>' +
+        '<p style="margin: 5px 0 0 0; font-size: 14px; opacity: 0.9;">' + ctx.nomeAttivita + '</p>' +
+      '</div>' +
+      
+      // Corpo del messaggio
+      '<div style="padding: 20px; background-color: #ffffff;">' +
+        '<p>Gentile proponente,</p>' +
+        '<p>Di seguito ti riepiloghiamo il compendio aggiornato dei parametri registrati a sistema per la tua escursione:</p>' +
+        
+        // Box Compendio Tabellare
+        '<div style="background-color: #fcfcfc; border: 1px solid #e8e8e8; border-radius: 4px; padding: 10px; margin: 20px 0;">' +
+          htmlCompendio +
+        '</div>' +
+        
+        '<p style="font-size: 13px; color: #666;">Se riscontri inesattezze o necessiti di variazioni, ti invitiamo a contattare la segreteria o ad aggiornare i dati sul foglio Master.</p>' +
+      '</div>' +
+      
+      // Piè di pagina
+      '<div style="background-color: #f4f6f7; padding: 12px; text-align: center; font-size: 11px; color: #7f8c8d; border-top: 1px solid #e0e0e0;">' +
+        'Messaggio generato automaticamente dal sistema di gestione attività.' +
+      '</div>' +
+      
+    '</div>';
+
+    // 6. Invio dell'email
+    MailApp.sendEmail({
+      to: emailReferente,
+      subject: oggettoEmail,
+      htmlBody: htmlBody
+    });
+
+    Logger.log("SUCCESS: Email di compendio inviata a " + emailReferente + " per l'attività '" + ctx.nomeAttivita + "'.");
+
+  } catch (err) {
+    Logger.log("ERRORE durante l'invio dell'email per '" + ctx.nomeAttivita + "': " + err.message);
+  }
 }
