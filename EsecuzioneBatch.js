@@ -145,7 +145,7 @@ function sincronizzaBatchMaster() {
   // 3. Cicla su righe successive a partire da quella successiva all'ultima salvata
   //  for (var i = coordAttivitaMaster.riga + 1; i < datiMaster.length; i++) {
   var i = ultimaRigaSalvata + 1;
-  var i = 7; // Prima riga del foglio, riga 8
+  //var i = 7; // Prima riga del foglio, riga 8
   while (true) {
     Logger.log("  Elaboro la riga " + (i + 1) + " nel foglio Master");
     Logger.log("  Estraggo la riga del Master come dizionario")
