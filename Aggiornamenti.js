@@ -20,8 +20,27 @@ function onAggiornamentoFormSubmit(e) {
     throw new Error("❌ Errore critico: l'evento non contiene le informazioni attese");
   }
   Logger.log("🚀 Ricevuto aggiornamento per l'attività: " + nomeAttivita);
+
+  Logger.log("    Trovo la mail del referente nel master")
+ // Recupera i dati nello sheet dei parametri
+  const sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName(CONFIG.MASTER_SHEET_NAME);
+  const datiMaster = sheetMaster.getDataRange().getValues();
+  // Calcola le coordinate dell'intestazione
+  const coordAttivitaMaster = localizzaNomeAttivita(datiMaster);
+  // Trova la riga corrispndente all'attività indicata nel modulo
+  const indiceRigaMaster = datiMaster.findIndex(row => row[coordAttivitaMaster.colonna] === nomeAttivita);
+  // Costruisce il dizionario intestazione -> riga dei parametri per l'attività indicata 
+  const masterRow = getRowAsDictionaryFast(datiMaster, coordAttivitaMaster, indiceRigaMaster);
+  // Recupera l'email del proponente
+  const emailProponente = masterRow[normalizzaStringa(CONFIG.COL_PROPONENTE)];
+  if ( ! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailProponente) ){
+    Logger.log("    ⚠️ Il campo del proponente nello spreadsheet Master non è una email: " + emailProponente);
+    emailProponente = "";
+  }
+ 
+
   Logger.log("   Ricostruisco la lista dei partecipanti");
-  // Recupera i dati nelo sheet dei parametri
+  // Recupera i dati nello sheet dei parametri
   const sheetParametri = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
   const datiParametri = sheetParametri.getDataRange().getValues();
   // Calcola le coordinate dell'intestazione
@@ -40,6 +59,7 @@ function onAggiornamentoFormSubmit(e) {
   const spreadsheetIscrizioni = SpreadsheetApp.openById(idFoglioIscritti);
   const foglioIscrizioni = spreadsheetIscrizioni.getSheets()[0];
   const datiIscrizioni = foglioIscrizioni.getDataRange().getValues();
+  
   // Cerca la riga con gli header (dovrebbe essere la prima)
   let colonnaEmail = -1;
   const rigaEmail = datiIscrizioni.findIndex(row => {
@@ -49,11 +69,20 @@ function onAggiornamentoFormSubmit(e) {
   if (colonnaEmail === -1) {
     throw new Error(`❌ Errore critico: impossibile trovare la colonna "${CONFIG.COL_EMAIL_PARTECIPANTE}" nel foglio di lavoro.`);
   }
-  // Estrae la colonna degli iscritti (senza ripetizioni) 
-  const iscritti = [...new Set(datiIscrizioni.slice(rigaEmail + 1).map(row => row[colonnaEmail]))];
-  Logger.log("  Ho generato l'elenco di " + iscritti.length + " indirizzi email");
+  // Estrae la colonna degli iscritti (senza ripetizioni) e crea l'array dei destinatari
+  const destinatari = [...new Set(datiIscrizioni.slice(rigaEmail + 1).map(row => row[colonnaEmail]))];
+  // Aggiunge il proponente (se non è vuoto o già presente) ai destinatari
+  if (emailProponente !== "" && !destinatari.includes(emailProponente)) {
+    destinatari.push(emailProponente);
+  }
+  // Aggiunge il mittente dell'aggiornamento ai destinatari
+  const mittente = String(valori["Indirizzo email"]);
+  if ( !destinatari.includes(mittente)) {
+    destinatari.push(mittente);
+  }
+  Logger.log("  Ho generato l'elenco di " + destinatari.length + " indirizzi email");
   // Ripulisco da eventuali problemi e converto in stringa di nomi separati da ,
-  const stringaIscritti = iscritti.filter(email => email && email.trim() !== "").join(",");
+  const stringaIscritti = destinatari.filter(email => email && email.trim() !== "").join(",");
 
   // Costruisce il corpo del messaggio
   var oggetto = "Aggiornamento Escursione " + nomeAttivita;
@@ -73,7 +102,7 @@ function onAggiornamentoFormSubmit(e) {
       bcc: stringaIscritti,
       name: "Segreteria Escursioni"
     });
-    Logger.log("✅ Notifica immediata inviata con successo a " + iscritti.length + " iscritti.");
+    Logger.log("✅ Notifica immediata inviata con successo a " + destinatari.length + " iscritti.");
   } catch (err) {
     throw new Error("❌ Errore durante l'invio della mail: " + err.message);
   }
