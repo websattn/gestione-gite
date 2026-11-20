@@ -137,7 +137,20 @@ function sincronizzaBatchMaster() {
   const coordAttivitaMaster = localizzaNomeAttivita(datiMaster);
   const coordAttivitaParametri = localizzaNomeAttivita(datiParametri);
 
-  // Legge l'ultima riga salvata (se non esiste, parte dalla riga successiva all'intestazione)
+  // 3. Genera l'array delle attività presenti solo nel foglio di gestione (che sono da eliminare)
+  const attivitaMaster = datiMaster.slice(coordAttivitaMaster.riga + 1).map(riga => riga[coordAttivitaMaster.colonna]);
+  const indiciOrfani = datiParametri
+  .map((riga, idx) => ({ idx, val: riga[coordAttivitaParametri.colonna] })) // costruisce un dizionario da indice a nome attività
+  .filter(item => ( item.idx >= coordAttivitaMaster.riga ) && !attivitaMaster.includes(item.val)) // trova gli elementi con il nome attività non presente nel master
+  .map(item => item.idx); // costruisce l'array con i soli indici
+  // Rimuove le righe non presenti nel master partendo dall'ultima, altrimenti gli indici dovrebbero scorrere in alto
+  console.log("Identificati " + indiciOrfani.length + " attività non corrispondenti a gite nel master")
+  indiciOrfani
+  .sort((a, b) => b - a)
+  .forEach(i => cleanUpByIndex(i, ctx, datiParametri));
+
+  // Legge l'ultima riga salvata nell'esecuzione precedente 
+  // Se indefinita, parte dalla riga successiva all'intestazione)
   const ultimaRigaSalvataStringa = props.getProperty('ULTIMA_RIGA');
   // Converte in intero e verifica che sia un numero valido maggiore di 0
   const parsedRiga = parseInt(ultimaRigaSalvataStringa, 10);
@@ -156,7 +169,7 @@ function sincronizzaBatchMaster() {
     const nomeAttivita = datiMaster[i][coordAttivitaMaster.colonna];
     // Se il nome dell'attività è definito elabora la riga
     if ( nomeAttivita ) {
-      Logger.log("  Nome dell'attività: " + ctx.nomeAttivita);
+      Logger.log("  Nome dell'attività: " + nomeAttivita);
       ctx.nomeAttivita = nomeAttivita;
       Logger.log("  Calcolo la riga corrispondente nei parametri");
       let indiceRigaParametri = datiParametri.findIndex(row => row[coordAttivitaParametri.colonna] === nomeAttivita);
@@ -187,7 +200,7 @@ function sincronizzaBatchMaster() {
     i = i + 1;
     if (i === datiMaster.length) {
       Logger.log("📍 INTERRUZIONE: Ho raggiunto l'ultima riga");
-      i = coordAttivitaMaster.riga + 1;
+      i = coordAttivitaMaster.riga;
       props.setProperty('ULTIMA_RIGA', i.toString());
       break;
     }

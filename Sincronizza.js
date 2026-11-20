@@ -17,7 +17,7 @@ function syncParameterRow(sheet, row) {
  */
 function sincronizzaAttivita(ctx) {
   Logger.log("=== INIZIO SINCRONIZZAZIONE: " + ctx.nomeAttivita + " ===");
-  // Step 3: Generazione del Modulo di Iscrizione (se non esiste già)
+  // Generazione del Modulo di Iscrizione (se non esiste già)
   Logger.log("  Step 1: gestione del modulo di iscrizione")
   if ( generaModuloIscrizione(ctx) ) {
     Logger.log("    Modulo di iscrizione generato con successo.");
@@ -25,7 +25,7 @@ function sincronizzaAttivita(ctx) {
     Logger.log("    Modulo di iscrizione già esistente.");
   }
 
-  // Step 4: Generazione URL Modulo di Aggiornamento (se non esiste già)
+  // Generazione URL Modulo di Aggiornamento (se non esiste già)
 
   Logger.log("  Step 2: gestione del modulo per l'inserimento di aggiornamenti")
   if ( generaURLModuloAggiornamento(ctx) ) {
@@ -86,6 +86,7 @@ function sincronizzaAttivita(ctx) {
   } else {
     Logger.log("  Il digest non è cambiato: evito l'aggiornamento delle risorse");
   }
+  
   // B. 
   Logger.log("  COMMIT: copia il dizionario nella riga del foglio");
   //aggiornaDigest(ctx, ctx.parameterRow.index);

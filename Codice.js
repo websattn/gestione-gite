@@ -14,7 +14,6 @@ var CONFIG = {
   COL_ISCRIZIONE: "Iscrizione",
   COL_AGGIORNAMENTI: "Aggiornamenti",
   COL_CALENDARIO: "Calendario",
-
   /**
    * Questo è l'archivio singleton, solo una gita
    */
