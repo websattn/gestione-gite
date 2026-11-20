@@ -61,7 +61,8 @@ var CONFIG = {
   // MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw",
 
   // Calendario
-  CALENDAR_ID: "websattn@gmail.com",
+//  CALENDAR_ID: "websattn@gmail.com",
+  CALENDAR_ID: "198a9c3083030d30765b9f4df0b20348712c3d35511d31c079384a1d6f5e2cad@group.calendar.google.com",
 
   // Modulo di iscrizione
   TITOLO_NOTE: "Note"

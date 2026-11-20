@@ -61,7 +61,7 @@ function sincronizzaAttivita(ctx) {
     // Sincronizzazione con Google Calendar ---
     // Questa dovrebbe essere la struttura tipica con il controllo dell'output 
     // e delle eccezioni
-    Logger.log("    Step 6: Sincronizzazione evento nel Calendario di Google");
+    Logger.log("  Step 6: Sincronizzazione evento nel Calendario di Google");
     try {
       if (sincronizzaEventoCalendario(ctx)) {
         Logger.log("    Evento calendar sincronizzato con successo (ID: " + eventId + ").");
@@ -372,7 +372,7 @@ function sincronizzaEventoCalendario(ctx) {
   // var calendar=CalendarApp.getDefaultCalendar()
   if (!calendar) {
     Logger.log("Calendario non trovato o non accessibile: " + calendarId);
-    return null;
+    throw new Error("Calendario non trovato o non accessibile: " + calendarId);
   }
 
   // 5. Acquisizione evento calendario dal foglio parametri
@@ -397,7 +397,7 @@ function sincronizzaEventoCalendario(ctx) {
      * targetEvent.setTime(data, new Date(data.getTime() + DUE_ORE_MS));
      */
     targetEvent.setAllDayDate(data);
-    Logger.log("Evento calendario aggiornato per: " + nomeAttivita);
+    Logger.log("    Evento calendario aggiornato per: " + nomeAttivita);
     eventoFinal = targetEvent;
   } else {
     // CREA un nuovo evento
@@ -416,7 +416,7 @@ function sincronizzaEventoCalendario(ctx) {
     // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
     ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_CALENDARIO)] = nuovoEvento.getId();
 
-    Logger.log("Nuovo evento calendario creato per: " + nomeAttivita);
+    Logger.log("    Nuovo evento calendario creato per: " + nomeAttivita);
     // Necessario sincronizzare perchè è stato creato un nuovo evento in calendario
     syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
   }
@@ -436,7 +436,7 @@ function sincronizzaEventoCalendario(ctx) {
     return eventoFinal.getId();
   }
   */
-  return null;
+  return true;
 }
 
 /**

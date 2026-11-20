@@ -84,7 +84,8 @@ function cleanUpByIndex(i, ctx, datiParametri) {
   if (idEventoCalendar) {
     try {
       // Usa il calendario principale dell'utente
-      const calendar = CalendarApp.getDefaultCalendar();
+      // const calendar = CalendarApp.getDefaultCalendar();
+      const calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
       const evento = calendar.getEventById(idEventoCalendar);
       if (evento) {
         evento.deleteEvent();
