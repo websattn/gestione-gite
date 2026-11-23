@@ -58,7 +58,7 @@ function localizzaNomeAttivita(dati) {
     }
   }
   if (riga === -1) {
-    Logger.log("❌ Non trovo la riga delle intestazioni nel foglio master");
+    console.log("❌ Non trovo la riga delle intestazioni nel foglio master");
     return null;
   }
   return {
@@ -119,21 +119,21 @@ function sincronizzaBatchMaster() {
   const ctx = generaContesto();
 
   // 2. Fogli locali del file attivo
-  Logger.log("Acquisisco come array il foglio locale e il foglio master")
+  console.log("Acquisisco come array il foglio locale e il foglio master")
   try {
     // var sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName(CONFIG.MASTER_SHEET_NAME);
     var datiMaster = ctx.sheetMaster.getDataRange().getValues();
     // var sheetParametri = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_PARAMETRI);
     var datiParametri = ctx.sheetParametri.getDataRange().getValues();
   } catch {
-    Logger.log("❌ Non riesco ad acquisire il foglio locale o il foglio master")
+    console.log("❌ Non riesco ad acquisire il foglio locale o il foglio master")
     return;
   }
 
   // ============================
   // ATTENZIONE: QUI LE RIGHE SONO QUELLE 0-BASED DELL'ARRAY. LA RIGA 1-BASED NEL FOGLIO SI OTTIENE AGGIUNGENDO 1
   // ============================
-  Logger.log("Acquisisco le coordinate della cella \"" + CONFIG.COL_NOME_ATTIVITA + "\" nell'intestazione dei due array");
+  console.log("Acquisisco le coordinate della cella \"" + CONFIG.COL_NOME_ATTIVITA + "\" nell'intestazione dei due array");
   const coordAttivitaMaster = localizzaNomeAttivita(datiMaster);
   const coordAttivitaParametri = localizzaNomeAttivita(datiParametri);
 
@@ -160,8 +160,8 @@ function sincronizzaBatchMaster() {
   var i = ultimaRigaSalvata + 1;
   //var i = 7; // Prima riga del foglio, riga 8
   while (true) {
-    Logger.log("  Elaboro la riga " + (i + 1) + " nel foglio Master");
-    Logger.log("  Estraggo la riga del Master come dizionario")
+    console.log("==== Elaboro la riga " + (i + 1) + " nel foglio Master");
+    console.log("  Estraggo la riga del Master come dizionario")
     ctx.masterRow = {
       "content": getRowAsDictionaryFast(datiMaster, coordAttivitaMaster, i),
       "index": i
@@ -169,13 +169,13 @@ function sincronizzaBatchMaster() {
     const nomeAttivita = datiMaster[i][coordAttivitaMaster.colonna];
     // Se il nome dell'attività è definito elabora la riga
     if ( nomeAttivita ) {
-      Logger.log("  Nome dell'attività: " + nomeAttivita);
+      console.log("  Nome dell'attività: " + nomeAttivita);
       ctx.nomeAttivita = nomeAttivita;
-      Logger.log("  Calcolo la riga corrispondente nei parametri");
+      console.log("  Calcolo la riga corrispondente nei parametri");
       let indiceRigaParametri = datiParametri.findIndex(row => row[coordAttivitaParametri.colonna] === nomeAttivita);
       // Se la riga non esiste la crea
       if (indiceRigaParametri === -1) {
-        Logger.log("  La riga non esiste, quindi la creo");
+        console.log("  La riga non esiste, quindi la creo");
         const numCols = datiParametri[coordAttivitaParametri.riga].length;
         const nuovaRiga = Array.from({ length: numCols }, (_, index) => index === coordAttivitaParametri.colonna ? nomeAttivita : "");
         // Qui non è necessario sincronizzare il foglio "Parametri", la riga resta solo nell'array interno
@@ -195,11 +195,11 @@ function sincronizzaBatchMaster() {
        */
       sincronizzaAttivita(ctx);
     } else {
-      Logger.log("\"" + CONFIG.COL_NOME_ATTIVITA + "\" non definita nella riga " + ( i + 1 ));
+      console.log("\"" + CONFIG.COL_NOME_ATTIVITA + "\" non definita nella riga " + ( i + 1 ));
     }
     i = i + 1;
     if (i === datiMaster.length) {
-      Logger.log("📍 INTERRUZIONE: Ho raggiunto l'ultima riga");
+      console.log("📍 INTERRUZIONE: Ho raggiunto l'ultima riga");
       i = coordAttivitaMaster.riga;
       props.setProperty('ULTIMA_RIGA', i.toString());
       break;
@@ -207,11 +207,11 @@ function sincronizzaBatchMaster() {
     // Calcolo tempo di esecuzione ed interruzzione al timeout
     elapsedTimeSeconds = (new Date().getTime() - startTime) / 1000;
     if (elapsedTimeSeconds > tempoLimiteSecondi) {
-      Logger.log("⏱️ INTERRUZIONE: Ho raggiunto il tempo limite di " + tempoLimiteSecondi.toFixed(1) + "s. Tempo di elaborazione " + elapsedTimeSeconds.toFixed(1) + "s");
+      console.log("⏱️ INTERRUZIONE: Ho raggiunto il tempo limite di " + tempoLimiteSecondi.toFixed(1) + "s. Tempo di elaborazione " + elapsedTimeSeconds.toFixed(1) + "s");
       props.setProperty('ULTIMA_RIGA', i.toString());
       break;
     }
   }
-  Logger.log("📊 Riepilogo Batch: Eseguiti " + ctx.conteggioAggiornamenti + " aggiornamenti e " + ctx.conteggioElaborazioni + " scansioni in " + elapsedTimeSeconds.toFixed(1) + "s");
+  console.log("📊 Riepilogo Batch: Eseguiti " + ctx.conteggioAggiornamenti + " aggiornamenti e " + ctx.conteggioElaborazioni + " scansioni in " + elapsedTimeSeconds.toFixed(1) + "s");
 }
 

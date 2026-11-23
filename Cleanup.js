@@ -28,7 +28,7 @@ function cleanUpByIndex(i, ctx, datiParametri) {
             Logger.log("    🗑️ Il foglio degli iscritti è già nel cestino");
           } else {
             foglioIscrizioni.setTrashed(true);
-            Logger.log("    🗑️ Rimosso foglio risposte delle iscrizioni");
+            Logger.log("    🗑️ Rimosso foglio risposte delle iscrizioni");ℹ
           }
         }
       } catch (errForm) {

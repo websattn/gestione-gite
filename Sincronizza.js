@@ -16,84 +16,84 @@ function syncParameterRow(sheet, row) {
  * @param {string} nomeAttivita - Il nome esatto dell'attività.
  */
 function sincronizzaAttivita(ctx) {
-  Logger.log("=== INIZIO SINCRONIZZAZIONE: " + ctx.nomeAttivita + " ===");
+//  console.log("=== INIZIO SINCRONIZZAZIONE: " + ctx.nomeAttivita + " ===");
   // Generazione del Modulo di Iscrizione (se non esiste già)
-  Logger.log("  Step 1: gestione del modulo di iscrizione")
+  console.log("  Step 1: gestione del modulo di iscrizione")
   if ( generaModuloIscrizione(ctx) ) {
-    Logger.log("    Modulo di iscrizione generato con successo.");
+    console.log("    Modulo di iscrizione generato con successo.");
   } else {
-    Logger.log("    Modulo di iscrizione già esistente.");
+    console.log("    Modulo di iscrizione già esistente.");
   }
 
   // Generazione URL Modulo di Aggiornamento (se non esiste già)
 
-  Logger.log("  Step 2: gestione del modulo per l'inserimento di aggiornamenti")
+  console.log("  Step 2: gestione del modulo per l'inserimento di aggiornamenti")
   if ( generaURLModuloAggiornamento(ctx) ) {
-    Logger.log("    URL di aggiornamento generato e salvato nei Parametri.");
+    console.log("    URL di aggiornamento generato e salvato nei Parametri.");
   } else {
-    Logger.log("    URL di aggiornamento già esistente o saltato.");
+    console.log("    URL di aggiornamento già esistente o saltato.");
   }
 
   // Step 5: Verifica allineamento
-  Logger.log("  Ricalcola il digest e verifica dell'aggiornamento")
+  console.log("  Ricalcola il digest e verifica dell'aggiornamento")
   if ( !verificaDigestAttivita(ctx) ) {
-    Logger.log("  Il digest è cambiato, procedo ad aggiornare i parametri e le risorse");
+    console.log("  Il digest è cambiato, procedo ad aggiornare i parametri e le risorse");
 
     /** 
      * Aggiorna la data nel dizionario
      * (senza effetti collaterali sul Drive quindi non serve sincronizzazione)
      */
-    Logger.log("  Step 3: aggiornamento data (solo nel dizionario dei parametri)");
+    console.log("  Step 3: aggiornamento data (solo nel dizionario dei parametri)");
     ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)] = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
 
     // Step 4: Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
-    Logger.log("  Step 4: aggiornamento del modulo di iscrizione");
+    console.log("  Step 4: aggiornamento del modulo di iscrizione");
     if ( ! aggiornaFormIscrizione(ctx) ) {
-      Logger.log("    Problemi nell'aggiornamento del modulo di iscrizione");
+      console.log("    Problemi nell'aggiornamento del modulo di iscrizione");
     }
 
     // Ricrea la locandina
-    Logger.log("  Step 5: Generazione della locandina");
+    console.log("  Step 5: Generazione della locandina");
     if ( ! generaLocandina(ctx) ) {
-      Logger.log("  Errore durante la generazione della locandina.");
+      console.log("  Errore durante la generazione della locandina.");
     }
 
     // Sincronizzazione con Google Calendar ---
     // Questa dovrebbe essere la struttura tipica con il controllo dell'output 
     // e delle eccezioni
-    Logger.log("  Step 6: Sincronizzazione evento nel Calendario di Google");
+    console.log("  Step 6: Sincronizzazione evento nel Calendario di Google");
     try {
       if (sincronizzaEventoCalendario(ctx)) {
-        Logger.log("    Evento calendar sincronizzato con successo (ID: " + eventId + ").");
+        console.log("    Evento calendario sincronizzato con successo");
       } else {
-        Logger.log("    Sincronizzazione calendario saltata o non riuscita.");
+        console.log("    Sincronizzazione calendario saltata o non riuscita");
       }
     } catch (calErr) {
-      Logger.log("    ❌ Errore critico durante la sincronizzazione del calendario: " + calErr.message);
+      console.log("    ℹ️ Errore durante la sincronizzazione del calendario: " + calErr.message);
     }
 
     try {
       if (inviaEmailCompendioAttivita(ctx)) {
-        Logger.log("    Mail di compendio inviata");
+        console.log("    Mail di compendio inviata");
       } else {
-        Logger.log("    Invio della mail di compendio saltata o non riuscita.");
+        console.log("    Invio della mail di compendio saltata o non riuscita.");
       }
     } catch (e) {
-      Logger.log("    ❌ Errore critico durante l'invio del compendio: " + e.message);
+      console.log("    ℹ️ Errore durante l'invio del compendio: " + e.message);
     }
 
     ctx.conteggioAggiornamenti = ctx.conteggioAggiornamenti + 1;
   } else {
-    Logger.log("  Il digest non è cambiato: evito l'aggiornamento delle risorse");
+    console.log("  Il digest non è cambiato: evito l'aggiornamento delle risorse");
   }
   
   // B. 
-  Logger.log("  COMMIT: copia il dizionario nella riga del foglio");
+  console.log("  COMMIT: copia il dizionario nella riga del foglio");
   //aggiornaDigest(ctx, ctx.parameterRow.index);
   syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
 
   ctx.conteggioElaborazioni = ctx.conteggioElaborazioni + 1;
-  Logger.log("=== FINE SINCRONIZZAZIONE: " + ctx.nomeAttivita + " ===");
+  console.log("  ✔️ Contenuti per la gita " + ctx.nomeAttivita + " sincronizzati");
 }
 
 /**
@@ -170,7 +170,7 @@ function generaModuloIscrizione(ctx) {
 
   // Necessario sincronizzare se è stato creato un nuovo modulo di iscrizione
   syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
-  Logger.log("Modulo di iscrizione generato per: " + nomeAttivita);
+  console.log("Modulo di iscrizione generato per: " + nomeAttivita);
   return formUrl;
 }
 
@@ -195,7 +195,7 @@ function generaURLModuloAggiornamento(ctx) {
   // Necessario sincronizzare se è stato creato una nuova URL con precompilazione
   syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
 
-  Logger.log("URL di aggiornamento generato per: " + nomeAttivita);
+  console.log("URL di aggiornamento generato per: " + nomeAttivita);
   return urlModuloPrecompilato;
 }
 
@@ -249,9 +249,9 @@ function aggiornaFormIscrizione(ctx) {
     if (emailEditor !== proprietarioForm && emailEditor !== utenteEsecutore) {
       try {
         fileModuloIscrizione.removeEditor(emailEditor);
-        Logger.log("    Form - Rimosso permesso di editor precedente a: " + emailEditor);
+        console.log("    Form - Rimosso permesso di editor precedente a: " + emailEditor);
       } catch (errRem) {
-        Logger.log("    Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
+        console.log("    Form - Impossibile rimuovere i permessi a " + emailEditor + ": " + errRem.message);
       }
     }
   }
@@ -262,7 +262,7 @@ function aggiornaFormIscrizione(ctx) {
   var emailReferente = "";
   // Aggiunge il referente come editor (deve poter aggiungere/modificare domande)
   if (!referente || referente.indexOf('@') === -1) {
-    Logger.log("    Colonna 'proposto_da' vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
+    console.log("    Colonna 'proposto_da' vuota o con email non valida nel foglio Master per l'attività: " + nomeAttivita);
   } else {
     emailReferente = referente;
     const user = {
@@ -273,7 +273,7 @@ function aggiornaFormIscrizione(ctx) {
     // Inserisce i permessi senza notificare via email
     Drive.Permissions.insert(user, formId, { sendNotificationEmails: false });
 //    fileModuloIscrizione.addEditor(emailReferente, {sendNotificationEmails: false});
-    Logger.log("    Form - Permessi di Editor assegnati a: " + emailReferente);
+    console.log("    Form - Permessi di Editor assegnati a: " + emailReferente);
   }
 
   // ==========================================
@@ -291,9 +291,9 @@ function aggiornaFormIscrizione(ctx) {
       if (emailEditorSheet !== proprietarioSheet && emailEditorSheet !== utenteEsecutore) {
         try {
           sheetFile.removeEditor(emailEditorSheet);
-          Logger.log("    Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
+          console.log("    Sheet Risposte - Rimosso permesso di editor precedente a: " + emailEditorSheet);
         } catch (errRemSheet) {
-          Logger.log("    Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
+          console.log("    Sheet Risposte - Impossibile rimuovere i permessi a " + emailEditorSheet + ": " + errRemSheet.message);
         }
       }
     }
@@ -308,7 +308,7 @@ function aggiornaFormIscrizione(ctx) {
     Drive.Permissions.insert(user, responseSheetId, { sendNotificationEmails: false });
     //  sheetFile.addEditor(emailReferente, {sendNotificationEmails: false});
     
-      Logger.log("    Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
+      console.log("    Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
     }
   } else {
     throw new Error("    Nessun Google Sheet di destinazione collegato trovato per il form: " + idModuloIscrizioni);
@@ -360,18 +360,20 @@ function sincronizzaEventoCalendario(ctx) {
   var urlIscrizione = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
   var urlLocandina = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_LOCANDINA)];
 
-  // 4. Costruisci la descrizione per il calendario
-  var descrizioneEvento = descrizioneMaster + "\n\n" +
-    "----------------------------------------\n" +
-    (urlLocandina ? "📄 Visualizza Locandina: " + urlLocandina + "\n" : "") +
-    (urlIscrizione ? "📝 Modulo di Iscrizione: " + urlIscrizione + "\n" : "") +
+  // Converte gli eventuali a capo del testo principale in <br> HTML
+var descrizioneMasterHtml = (descrizioneMaster || "").toString().replace(/\n/g, "<br>");
+
+var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
+    "----------------------------------------<br>" +
+    (urlLocandina ? '📄 <a href="' + urlLocandina.trim() + '" target="_blank">Visualizza Locandina</a><br>' : "") +
+    (urlIscrizione ? '📝 <a href="' + urlIscrizione.trim() + '" target="_blank">Modulo di Iscrizione</a><br>' : "") +
     "----------------------------------------";
 
   // 5 Apri il calendario configurato
   const calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
   // var calendar=CalendarApp.getDefaultCalendar()
   if (!calendar) {
-    Logger.log("Calendario non trovato o non accessibile: " + calendarId);
+    console.log("Calendario non trovato o non accessibile: " + calendarId);
     throw new Error("Calendario non trovato o non accessibile: " + calendarId);
   }
 
@@ -382,7 +384,7 @@ function sincronizzaEventoCalendario(ctx) {
     try {
       targetEvent = calendar.getEventById(eventId);
     } catch (e) {
-      Logger.log("Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
+      console.log("Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
     }
   }
 
@@ -397,7 +399,7 @@ function sincronizzaEventoCalendario(ctx) {
      * targetEvent.setTime(data, new Date(data.getTime() + DUE_ORE_MS));
      */
     targetEvent.setAllDayDate(data);
-    Logger.log("    Evento calendario aggiornato per: " + nomeAttivita);
+    console.log("    Evento calendario aggiornato per: " + nomeAttivita);
     eventoFinal = targetEvent;
   } else {
     // CREA un nuovo evento
@@ -416,22 +418,22 @@ function sincronizzaEventoCalendario(ctx) {
     // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
     ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_CALENDARIO)] = nuovoEvento.getId();
 
-    Logger.log("    Nuovo evento calendario creato per: " + nomeAttivita);
+    console.log("    Nuovo evento calendario creato per: " + nomeAttivita);
     // Necessario sincronizzare perchè è stato creato un nuovo evento in calendario
     syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
   }
   /*
   // 6. Stampa riassuntiva dei dettagli finali dell'evento sul calendario
   if (eventoFinal) {
-    Logger.log("========================================");
-    Logger.log("📋 DETTAGLI EVENTO NEL CALENDARIO:");
-    Logger.log("📌 Titolo: " + eventoFinal.getTitle());
-    Logger.log("📅 Inizio: " + eventoFinal.getStartTime());
-    Logger.log("📅 Fine:   " + eventoFinal.getEndTime());
-    Logger.log("📍 Luogo:  " + eventoFinal.getLocation());
-    Logger.log("📝 Descrizione:\n" + eventoFinal.getDescription());
-    Logger.log("🆔 ID Evento: " + eventoFinal.getId());
-    Logger.log("========================================");
+    console.log("========================================");
+    console.log("📋 DETTAGLI EVENTO NEL CALENDARIO:");
+    console.log("📌 Titolo: " + eventoFinal.getTitle());
+    console.log("📅 Inizio: " + eventoFinal.getStartTime());
+    console.log("📅 Fine:   " + eventoFinal.getEndTime());
+    console.log("📍 Luogo:  " + eventoFinal.getLocation());
+    console.log("📝 Descrizione:\n" + eventoFinal.getDescription());
+    console.log("🆔 ID Evento: " + eventoFinal.getId());
+    console.log("========================================");
 
     return eventoFinal.getId();
   }
@@ -466,7 +468,7 @@ function aggiornaDigest(ctx) {
  * riassumendo i parametri dal foglio Parametri e trasformando al volo l'URL del modulo d'iscrizione in modalità edit.
  */
 function inviaEmailCompendioAttivita(ctx) {
-  Logger.log("    Invi emeil di compendio per: " + ctx.nomeAttivita);
+  console.log("    Invi emeil di compendio per: " + ctx.nomeAttivita);
 
   const emailReferente = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_PROPONENTE)];
   if (!emailReferente || typeof emailReferente !== 'string' || emailReferente.indexOf('@') === -1) {
@@ -550,9 +552,9 @@ function inviaEmailCompendioAttivita(ctx) {
       htmlBody: htmlBody
     });
 
-    Logger.log("SUCCESS: Email di compendio inviata a " + emailReferente + " per l'attività '" + ctx.nomeAttivita + "'.");
+    console.log("SUCCESS: Email di compendio inviata a " + emailReferente + " per l'attività '" + ctx.nomeAttivita + "'.");
 
   } catch (err) {
-    Logger.log("ERRORE durante l'invio dell'email per '" + ctx.nomeAttivita + "': " + err.message);
+    console.log("ERRORE durante l'invio dell'email per '" + ctx.nomeAttivita + "': " + err.message);
   }
 }
