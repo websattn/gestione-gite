@@ -8,6 +8,7 @@ var CONFIG = {
   SHEET_PARAMETRI: "Parametri",
   SHEET_AGGIORNAMENTI: "Aggiornamenti",
   COL_DATA: "Data",
+  COL_DATA2: "Data2",
   COL_NOME_ATTIVITA: "Nome attività",
   COL_DIGEST: "Digest",
   COL_LOCANDINA: "Locandina",

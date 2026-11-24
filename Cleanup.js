@@ -1,7 +1,18 @@
-function cleanUpByIndex(i, ctx, datiParametri) {
-  // const i = 151; // Il parametro è il numero di rigna nell'array, non nel foglio. Nel foglio i+1
+/**
+ * Elimina fal foglio parametri una riga di cui è fornito l'indice, spostando prima
+ * nel cestino le risorse collegate: 
+ * - il modulo di iscrizione, 
+ * - il foglio degli iscritti,
+ * - gli aggiornamenti registrati per quella gita,
+ * - la locandina,
+ * - l'evento nel calendario
+ */
+
+function cleanUpByIndex(i, ctx) {
+  // const i = 151; // Il parametro è il numero di riga nell'array, non nel foglio. Nel foglio i+1
 
   // Costruisce un dizionario per la riga identificata dall'indice
+  const datiParametri = ctx.datiParametri
   const coordAttivitaParametri = localizzaNomeAttivita(datiParametri);
   const headers = datiParametri[coordAttivitaParametri.riga];
   const k = coordAttivitaParametri.riga + i;
@@ -28,7 +39,7 @@ function cleanUpByIndex(i, ctx, datiParametri) {
             Logger.log("    🗑️ Il foglio degli iscritti è già nel cestino");
           } else {
             foglioIscrizioni.setTrashed(true);
-            Logger.log("    🗑️ Rimosso foglio risposte delle iscrizioni");ℹ
+            Logger.log("    🗑️ Rimosso foglio risposte delle iscrizioni");
           }
         }
       } catch (errForm) {
@@ -104,7 +115,3 @@ function cleanUpByIndex(i, ctx, datiParametri) {
   return i;
 }
 
-/**
- * Rimuove risorse collegate (File, Modulo con foglio, Evento Calendar) 
- * e pulisce le righe da un foglio di Google Sheets in base a un identificatore NA.
- * */

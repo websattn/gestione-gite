@@ -48,7 +48,7 @@ function generaLocandina(ctx) {
     function applicaDizionarioAutomatico(ctx, newMasterRow, htmlContent) {
       // 1. Uniamo i dizionari di dati
       const dati = { ...newMasterRow, ...ctx.parameterRow.content };
-      Logger.log("=== INIZIO APPLICAZIONE DIZIONARIO ===");
+      console.log("      Formattazione user-frienly delle date");
       // Sostituzione delle date grezze con date formattate
       const test = Object.entries(dati);
       const datiConOraFormattata = Object.fromEntries(
@@ -65,12 +65,12 @@ function generaLocandina(ctx) {
         })
       );
       // 2. Iterazione principale per la sostituzione e sblocco
+      console.log("      Sostituzione dei valori ai tag nel template");
       for (let chiave in datiConOraFormattata) {
         // Il nome del tag nel template è costruito con il nome della colonnanormalizzato
         // racchiuso tra due parentesi graffe
         // SCELTA INFELICE, se poi deve essere inserito in una regexp, dove { } hanno significati specifici
         const tagName = "{{" + chiave + "}}";
-        //const tagName2 = "{{ " + chiave + " }}";
         const valoreFinal = datiConOraFormattata[chiave];
         // Se il campo ha un valore, rimuoviamo in modo sicuro la classe 'hidden' dal div circostante
         if (valoreFinal !== "") {
@@ -93,32 +93,37 @@ function generaLocandina(ctx) {
         htmlContent = htmlContent.replace(new RegExp(tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
         //htmlContent = htmlContent.replace(new RegExp(tagName2.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
       }
-
       // Pulizia finale di eventuali tag orfani
       htmlContent = htmlContent.replace(/\{\{\s*[a-z0-9_]+\s*\}\}/gi, "");
-
-      Logger.log("=== FINE APPLICAZIONE DIZIONARIO ===");
       return htmlContent;
     }
 
+    console.info("      Acquisizione del template")
     const templateFile = DriveApp.getFileById(CONFIG.TEMPLATE_HTML_ID);
     const htmlTemplate = templateFile.getBlob().getDataAsString();
     // Applica le sostituzioni e pulisce i tag hidden
+
+    console.log("    Generazione della locandina dai dati negli array del master e dei parametri");
     const htmlCompilato = applicaDizionarioAutomatico(ctx, newMasterRow, htmlTemplate);
+    console.log("      Generazione della locandina completata (HTML)");
     // Crea blob html
     const blobHtml = Utilities.newBlob(htmlCompilato, 'text/html', 'temp_locandina.html');
     // Crea il nome file con timestamp
+    console.log("      Generazione nome file con timestamp");
     const prefissoData = ottieniPrefissoData(ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)]);
     const nomeFilePdf = prefissoData + "_" + nomeAttivita + " - Locandina.pdf";
     // Converte il blob html in pdf
+    console.log("      Conversione in pdf")
     const pdfBlob = blobHtml.getAs('application/pdf').setName(nomeFilePdf);
-    // Cerca i file col vecchio neme e li rimuove
+    console.log("      Rimuove le copie obsolete")
+    // Cerca i file col vecchio nome e li rimuove
     const targetFolder = DriveApp.getFolderById(CONFIG.FOLDER_PDF_ID);
     const existingFiles = targetFolder.getFilesByName(nomeFilePdf);
     while (existingFiles.hasNext()) {
       existingFiles.next().setTrashed(true);
     }
     // Crea il nuovo pdf e lo rende leggibile a tutti
+    console.log("      crea il nuovo file e lo rende pubblico")
     const pdfFile = targetFolder.createFile(pdfBlob);
     pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     // Restituisce la URL del file
@@ -139,10 +144,10 @@ function generaLocandina(ctx) {
     // Necessario sincronizzare perchè viene sempre creata una nuova locandina, e la precedente è distrutta
     syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
   
-    Logger.log("=== COMPLETATO CON SUCCESSO: " + pdfUrl + " ===");
+    console.info("    ✔️ La locandina è stata creata con successo");
     return pdfUrl;
   } catch (err) {
-    Logger.log("ERRORE in generaLocandinaPerAttivita: " + err.message);
+    console.error("    ERRORE in generaLocandinaPerAttivita: " + err.message);
     return null;
   }
 }

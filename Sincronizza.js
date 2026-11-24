@@ -1,12 +1,4 @@
 /**
- * sincronizza una riga nell'array con la corrispondente riga nel foglio
- */
-function syncParameterRow(sheet, row) {
-  const dati = Object.values(row.content);
-  sheet.getRange(row.index + 1, 1, 1, dati.length).setValues([dati])
-}
-
-/**
  * Funzione orchestratrice principale che gestisce la sequenza rigorosa:
  * 1. Creazione o verifica della riga nel foglio Parametri
  * 2. Sincronizzazione dati anagrafici (Data) e Digest dal Master
@@ -40,13 +32,52 @@ function sincronizzaAttivita(ctx) {
     console.log("  Il digest è cambiato, procedo ad aggiornare i parametri e le risorse");
 
     /** 
-     * Aggiorna la data nel dizionario
-     * (senza effetti collaterali sul Drive quindi non serve sincronizzazione)
+     * Aggiorna la data nel dizionario della riga locale
+     * (senza effetti collaterali sul Drive quindi non serve sincronizzazione con l'array)
+     * La data può essere composta di due parti, inizio e fine.
+     * Ogni data viene controllata e convertita in un oggetto "Date"
      */
     console.log("  Step 3: aggiornamento data (solo nel dizionario dei parametri)");
-    ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)] = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
+    const valoreGrezzo = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
+    if (valoreGrezzo instanceof Date) {
+      if (isNaN(valoreGrezzo.getTime())) {
+        throw new Error(`    Oggetto Date non valido nel campo data`);
+      }
+      ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)] = valoreGrezzo;
+      ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)] = null;
+    } else {
+      const partiData = String(valoreGrezzo ?? "")
+        .split(" - ")
+        .map((parte) => parte.trim())
+        .filter(Boolean);
 
-    // Step 4: Aggiorna i permessi di editing del form iscrizone (gestisce i cambi di proponente nel Master)
+      if (partiData.length === 2) {
+        try {
+          const dataInizio = parseDataGgMmAaaa(partiData[0]);
+          const dataFine = parseDataGgMmAaaa(partiData[1]);
+          if (dataFine < dataInizio) {
+            throw new Error("La data di fine è precedente alla data di inizio");
+          }
+          ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)] = dataInizio;
+          ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)] = dataFine;
+        } catch (err) {
+          throw new Error(
+            `Errore nell'intervallo date "${valoreGrezzo}": ${err.message}`
+          );
+        }
+      } else {
+        try {
+          ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)] = parseDataGgMmAaaa(partiData[0]);
+          ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)] = null;
+        } catch (err) {
+          throw new Error(
+            `Errore nella data "${valoreGrezzo}": ${err.message}`
+          );
+        }
+      }
+    }
+
+    // Step 4: Aggiorna i permessi di editing del form iscrizione (gestisce i cambi di proponente nel Master)
     console.log("  Step 4: aggiornamento del modulo di iscrizione");
     if ( ! aggiornaFormIscrizione(ctx) ) {
       console.log("    Problemi nell'aggiornamento del modulo di iscrizione");
@@ -58,9 +89,7 @@ function sincronizzaAttivita(ctx) {
       console.log("  Errore durante la generazione della locandina.");
     }
 
-    // Sincronizzazione con Google Calendar ---
-    // Questa dovrebbe essere la struttura tipica con il controllo dell'output 
-    // e delle eccezioni
+    // Sincronizzazione con Google Calendar
     console.log("  Step 6: Sincronizzazione evento nel Calendario di Google");
     try {
       if (sincronizzaEventoCalendario(ctx)) {
@@ -94,6 +123,58 @@ function sincronizzaAttivita(ctx) {
 
   ctx.conteggioElaborazioni = ctx.conteggioElaborazioni + 1;
   console.log("  ✔️ Contenuti per la gita " + ctx.nomeAttivita + " sincronizzati");
+}
+
+/**
+ * sincronizza una riga nell'array con la corrispondente riga nel foglio (COMMIT)
+ */
+function syncParameterRow(sheet, row) {
+  const dati = Object.values(row.content);
+  sheet.getRange(row.index + 1, 1, 1, dati.length).setValues([dati])
+}
+
+/**
+ * Prende come parametro una data in formato gg/mm/aaaa e lo trasforma in oggetto "Date" nativo
+ * applicando un certo numero di verifiche di ragionevolezza
+ * 
+ * Imparo qualcosa:
+ * Il secondo parametro applica un parametro predefinito e destructuring
+ * In pratica 
+ * - parseDataGgMmAaaa("15/06/2026") usa il default
+ * - parseDataGgMmAaaa("15/06/2026", { maxAnno: 2030 }) usa solo il maxAnno
+ * - parseDataGgMmAaaa("15/06/2026", null) fallisce
+ */
+function parseDataGgMmAaaa(testo, { minAnno = 1900, maxAnno = 2100 } = {}) {
+  const testoPulito = String(testo ?? "").trim();
+  const match = testoPulito.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) {
+    throw new Error(`Data "${testoPulito}" non rispetta il formato gg/mm/aaaa`);
+  }
+
+  const giorno = Number(match[1]);
+  const mese = Number(match[2]);
+  const anno = Number(match[3]);
+
+  if (anno < minAnno || anno > maxAnno) {
+    throw new Error(`Anno ${anno} fuori dall'intervallo consentito (${minAnno}-${maxAnno}) in "${testoPulito}"`);
+  }
+  if (mese < 1 || mese > 12) {
+    throw new Error(`Mese ${mese} non valido in "${testoPulito}"`);
+  }
+
+  const data = new Date(anno, mese - 1, giorno);
+
+  // Impedisce date inesistenti normalizzate da JS (es. 31/02 -> 03/03)
+  if (
+    isNaN(data.getTime()) ||
+    data.getFullYear() !== anno ||
+    data.getMonth() !== mese - 1 ||
+    data.getDate() !== giorno
+  ) {
+    throw new Error(`Data di calendario inesistente: "${testoPulito}"`);
+  }
+
+  return data;
 }
 
 /**
@@ -346,15 +427,30 @@ function sincronizzaEventoCalendario(ctx) {
   // Chiavi normalizzate basate sui nomi reali del Master
   var descrizioneMaster = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DESCRIZIONE)];
   var luogo = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_LUOGO)] || ""; // con fallback sicuro se serve
-  var data = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
+
+  const data = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
+  var dataFine = null;
+  // Discrimina l'evento di uno o più giorni. Se l'evento è in più giorni
+  // la variabile "dataFine" è definita, ponendola, come chiede Calendar, al giorno
+  // successivo rispetto a quello indicato
+  if ( ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)] !== null) {
+  // La data di termine va spostata avanti di un giorno (regola di google calendar)
+    dataFine = new Date(
+      ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)].getFullYear(),
+      ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)].getMonth(),
+      ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)].getDate() + 1
+    );
+  }
+  
+//  var data = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
 
   // La data deve esistere nel Master e in formato Date
-  if (!data) {
-    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
-  }
-  if (!(data instanceof Date)) {
-    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
-  }
+//  if (!data) {
+//    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
+//  }
+//  if (!(data instanceof Date)) {
+//    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
+//  }
 
   // 3. Recupera i link utili dal foglio Parametri tramite getParameterByName
   var urlIscrizione = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
@@ -373,7 +469,7 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
   const calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
   // var calendar=CalendarApp.getDefaultCalendar()
   if (!calendar) {
-    console.log("Calendario non trovato o non accessibile: " + calendarId);
+    console.log("      Calendario non trovato o non accessibile: " + calendarId);
     throw new Error("Calendario non trovato o non accessibile: " + calendarId);
   }
 
@@ -384,7 +480,7 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
     try {
       targetEvent = calendar.getEventById(eventId);
     } catch (e) {
-      console.log("Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
+      console.log("      Evento non trovato con ID salvato, ne verrà creato uno nuovo: " + e.message);
     }
   }
 
@@ -398,7 +494,11 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
      * var DUE_ORE_MS = 2 * 60 * 60 * 1000;
      * targetEvent.setTime(data, new Date(data.getTime() + DUE_ORE_MS));
      */
-    targetEvent.setAllDayDate(data);
+    if (dataFine === null) {
+      targetEvent.setAllDayDate(data);
+    } else {
+      targetEvent.setAllDayDates(data, dataFine);
+    }
     console.log("    Evento calendario aggiornato per: " + nomeAttivita);
     eventoFinal = targetEvent;
   } else {
@@ -411,8 +511,13 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
      * location: luogo
      * });
      */
-    var nuovoEvento = calendar.createAllDayEvent(titoloEvento, data);
-    nuovoEvento.setTitle(titoloEvento);
+    var nuovoEvento;
+    if (dataFine === null) {
+      nuovoEvento = calendar.createAllDayEvent(titoloEvento, data);
+    } else {
+      nuovoEvento = calendar.createAllDayEvent(titoloEvento, data, dataFine);
+    }
+//    nuovoEvento.setTitle(titoloEvento);
     nuovoEvento.setDescription(descrizioneEvento);
     if (luogo) nuovoEvento.setLocation(luogo);
     // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
