@@ -7,20 +7,46 @@
  * 5. Generazione Locandina (PDF)
  * @param {string} nomeAttivita - Il nome esatto dell'attività.
  */
-function sincronizzaAttivita(ctx) {
-//  console.log("=== INIZIO SINCRONIZZAZIONE: " + ctx.nomeAttivita + " ===");
+function sincronizzaAttivita(i, ctx) {
+  console.log("  Estraggo la riga del Master come dizionario")
+  ctx.masterRow = {
+    "content": getRowAsDictionaryFast(ctx.datiMaster, ctx.coordAttivitaMaster, i),
+    "index": i
+  }
+  ctx.nomeAttivita = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
+  // Se il nome dell'attività nel master è indefinito non elabora la riga
+  if ( !ctx.nomeAttivita ) {
+    console.log("  Questa riga non ha nome dell'attività: non viene trattata");
+    return;
+  }
+  console.log("  Nome dell'attività: " + ctx.nomeAttivita);
+  console.log("  Calcolo o genero la riga corrispondente nei parametri");
+  let indiceRigaParametri = ctx.datiParametri.findIndex(row => row[ctx.coordAttivitaParametri.colonna] === ctx.nomeAttivita);
+  // Se la riga non esiste la crea con il solo nome dell'attività
+  if (indiceRigaParametri === -1) {
+    console.log("  ➕ La riga non esiste, quindi la creo");
+    const numCols = ctx.datiParametri[ctx.coordAttivitaParametri.riga].length;
+    // Costruisce una riga della lunghezza giusta e inserisce il campo relativo al nome dell'attività
+    const nuovaRiga = Array.from({ length: numCols }, (_, index) => index === ctx.coordAttivitaParametri.colonna ? ctx.nomeAttivita : "");
+    ctx.datiParametri.push(nuovaRiga);
+    indiceRigaParametri = ctx.datiParametri.length - 1;
+  }
+  // Integrazione del contenuto della riga nel contesto: dizionario del contenuto e indice
+  ctx.parameterRow = {
+    "content": getRowAsDictionaryFast(ctx.datiParametri, ctx.coordAttivitaParametri, indiceRigaParametri),
+    "index": indiceRigaParametri
+  }
   // Generazione del Modulo di Iscrizione (se non esiste già)
   console.log("  Step 1: gestione del modulo di iscrizione")
-  if ( generaModuloIscrizione(ctx) ) {
+  if (generaModuloIscrizione(ctx)) {
     console.log("    Modulo di iscrizione generato con successo.");
   } else {
     console.log("    Modulo di iscrizione già esistente.");
   }
 
   // Generazione URL Modulo di Aggiornamento (se non esiste già)
-
   console.log("  Step 2: gestione del modulo per l'inserimento di aggiornamenti")
-  if ( generaURLModuloAggiornamento(ctx) ) {
+  if (generaURLModuloAggiornamento(ctx)) {
     console.log("    URL di aggiornamento generato e salvato nei Parametri.");
   } else {
     console.log("    URL di aggiornamento già esistente o saltato.");
@@ -28,7 +54,7 @@ function sincronizzaAttivita(ctx) {
 
   // Step 5: Verifica allineamento
   console.log("  Ricalcola il digest e verifica dell'aggiornamento")
-  if ( !verificaDigestAttivita(ctx) ) {
+  if (!verificaDigestAttivita(ctx)) {
     console.log("  Il digest è cambiato, procedo ad aggiornare i parametri e le risorse");
 
     /** 
@@ -79,17 +105,17 @@ function sincronizzaAttivita(ctx) {
 
     // Step 4: Aggiorna i permessi di editing del form iscrizione (gestisce i cambi di proponente nel Master)
     console.log("  Step 4: aggiornamento del modulo di iscrizione");
-    if ( ! aggiornaFormIscrizione(ctx) ) {
+    if (!aggiornaFormIscrizione(ctx)) {
       console.log("    Problemi nell'aggiornamento del modulo di iscrizione");
     }
 
     // Ricrea la locandina
     console.log("  Step 5: Generazione della locandina");
-    if ( ! generaLocandina(ctx) ) {
+    if (!generaLocandina(ctx)) {
       console.log("  Errore durante la generazione della locandina.");
     }
 
-    // Sincronizzazione con Google Calendar
+    // Sincronizzazione dell'evento nel Google Calendar
     console.log("  Step 6: Sincronizzazione evento nel Calendario di Google");
     try {
       if (sincronizzaEventoCalendario(ctx)) {
@@ -101,6 +127,7 @@ function sincronizzaAttivita(ctx) {
       console.log("    ℹ️ Errore durante la sincronizzazione del calendario: " + calErr.message);
     }
 
+    // Invia al referente il compendio dell'attività, visto che ci sono modifiche o aggiornamenti
     try {
       if (inviaEmailCompendioAttivita(ctx)) {
         console.log("    Mail di compendio inviata");
@@ -115,7 +142,7 @@ function sincronizzaAttivita(ctx) {
   } else {
     console.log("  Il digest non è cambiato: evito l'aggiornamento delle risorse");
   }
-  
+
   // B. 
   console.log("  COMMIT: copia il dizionario nella riga del foglio");
   //aggiornaDigest(ctx, ctx.parameterRow.index);
@@ -353,7 +380,7 @@ function aggiornaFormIscrizione(ctx) {
     };
     // Inserisce i permessi senza notificare via email
     Drive.Permissions.insert(user, formId, { sendNotificationEmails: false });
-//    fileModuloIscrizione.addEditor(emailReferente, {sendNotificationEmails: false});
+    //    fileModuloIscrizione.addEditor(emailReferente, {sendNotificationEmails: false});
     console.log("    Form - Permessi di Editor assegnati a: " + emailReferente);
   }
 
@@ -380,15 +407,15 @@ function aggiornaFormIscrizione(ctx) {
     }
     // Aggiunge come editor il referente trovato nel master (deve poter eliminare iscritti o aggiungerne a mano)
     if (emailReferente != "" && !emailReferente !== proprietarioSheet && emailReferente !== utenteEsecutore) {
-    const user = {
-      role: 'writer', // 'writer' per editor, 'reader' per visualizzatore
-      type: 'user',
-      value: emailReferente
-    };
-    // Inserisce i permessi senza notificare via email
-    Drive.Permissions.insert(user, responseSheetId, { sendNotificationEmails: false });
-    //  sheetFile.addEditor(emailReferente, {sendNotificationEmails: false});
-    
+      const user = {
+        role: 'writer', // 'writer' per editor, 'reader' per visualizzatore
+        type: 'user',
+        value: emailReferente
+      };
+      // Inserisce i permessi senza notificare via email
+      Drive.Permissions.insert(user, responseSheetId, { sendNotificationEmails: false });
+      //  sheetFile.addEditor(emailReferente, {sendNotificationEmails: false});
+
       console.log("    Sheet Risposte - Permessi di Editor assegnati al proponente: " + emailReferente);
     }
   } else {
@@ -433,33 +460,33 @@ function sincronizzaEventoCalendario(ctx) {
   // Discrimina l'evento di uno o più giorni. Se l'evento è in più giorni
   // la variabile "dataFine" è definita, ponendola, come chiede Calendar, al giorno
   // successivo rispetto a quello indicato
-  if ( ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)] !== null) {
-  // La data di termine va spostata avanti di un giorno (regola di google calendar)
+  if (ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)] !== null) {
+    // La data di termine va spostata avanti di un giorno (regola di google calendar)
     dataFine = new Date(
       ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)].getFullYear(),
       ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)].getMonth(),
       ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA2)].getDate() + 1
     );
   }
-  
-//  var data = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
+
+  //  var data = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
 
   // La data deve esistere nel Master e in formato Date
-//  if (!data) {
-//    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
-//  }
-//  if (!(data instanceof Date)) {
-//    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
-//  }
+  //  if (!data) {
+  //    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
+  //  }
+  //  if (!(data instanceof Date)) {
+  //    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
+  //  }
 
   // 3. Recupera i link utili dal foglio Parametri tramite getParameterByName
   var urlIscrizione = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
   var urlLocandina = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_LOCANDINA)];
 
   // Converte gli eventuali a capo del testo principale in <br> HTML
-var descrizioneMasterHtml = (descrizioneMaster || "").toString().replace(/\n/g, "<br>");
+  var descrizioneMasterHtml = (descrizioneMaster || "").toString().replace(/\n/g, "<br>");
 
-var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
+  var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
     "----------------------------------------<br>" +
     (urlLocandina ? '📄 <a href="' + urlLocandina.trim() + '" target="_blank">Visualizza Locandina</a><br>' : "") +
     (urlIscrizione ? '📝 <a href="' + urlIscrizione.trim() + '" target="_blank">Modulo di Iscrizione</a><br>' : "") +
@@ -476,7 +503,7 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
   // 5. Acquisizione evento calendario dal foglio parametri
   const eventId = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_CALENDARIO)];
   let targetEvent = null;
-  if ( eventId !== "") {
+  if (eventId !== "") {
     try {
       targetEvent = calendar.getEventById(eventId);
     } catch (e) {
@@ -517,7 +544,7 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
     } else {
       nuovoEvento = calendar.createAllDayEvent(titoloEvento, data, dataFine);
     }
-//    nuovoEvento.setTitle(titoloEvento);
+    //    nuovoEvento.setTitle(titoloEvento);
     nuovoEvento.setDescription(descrizioneEvento);
     if (luogo) nuovoEvento.setLocation(luogo);
     // Salva il nuovo ID nel foglio Parametri sfruttando il setter centralizzato
@@ -552,7 +579,7 @@ var descrizioneEvento = descrizioneMasterHtml + "<br><br>" +
  * ==========================================
  * Questa funzione realizza il "commit" di un aggiornamento e deve essere 
  * l'ultima nel ramo di aggiornamento
- */ 
+ */
 function aggiornaDigest(ctx) {
   const nomeAttivita = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
   // Aggiungo il numero di aggiornamenti ai valori della riga del master
@@ -583,7 +610,7 @@ function inviaEmailCompendioAttivita(ctx) {
   try {
     // 4. Genera dinamicamente la lista HTML dei parametri (il compendio)
     var htmlCompendio = '<table style="width: 100%; border-collapse: collapse; font-size: 13px;">';
-    
+
     // LOCANDINA
     const urlLocandina = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_LOCANDINA)];
     const linkLocandina = '<a href="' + urlLocandina + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">La locandina dell\'evento</a>';
@@ -591,7 +618,7 @@ function inviaEmailCompendioAttivita(ctx) {
       '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Locandina </td>' +
       '<td style="padding: 8px; color: #555;">' + (linkLocandina !== "" ? linkLocandina : '-') + '</td>' +
       '</tr>';
-    
+
     // MODULO AGGIORNAMENTI
     const urlAggiornamenti = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_AGGIORNAMENTI)];
     const linkAggiornamenti = '<a href="' + urlAggiornamenti + '" target="_blank" style="color: #2980b9; text-decoration: underline; font-weight: bold;">Il modulo per inviare aggiornamenti</a>';
@@ -599,7 +626,7 @@ function inviaEmailCompendioAttivita(ctx) {
       '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Aggiornamenti </td>' +
       '<td style="padding: 8px; color: #555;">' + (linkAggiornamenti !== "" ? linkAggiornamenti : '-') + '</td>' +
       '</tr>';
-    
+
     // MODULO ISCRIZIONE
     const urlIscrizione = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
     const urlEdit = urlIscrizione.replace('viewform', 'edit');
@@ -608,7 +635,7 @@ function inviaEmailCompendioAttivita(ctx) {
       '<td style="padding: 8px; font-weight: bold; color: #2c3e50; width: 35%;"> Iscrizione </td>' +
       '<td style="padding: 8px; color: #555;">' + (linkIscrizione !== "" ? linkIscrizione : '-') + '</td>' +
       '</tr>';
-    
+
     // FOGLIO RISPOSTE ISCRITTI
     const sheetId = FormApp.openByUrl(urlIscrizione).getDestinationId();
     const urlIscritti = `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
@@ -621,34 +648,34 @@ function inviaEmailCompendioAttivita(ctx) {
     htmlCompendio += '</table>';
     // 5. Costruisci il template dell'email
     const oggettoEmail = "Compendio e Stato Attività: " + ctx.nomeAttivita;
-    
+
     const htmlBody = '<div style="font-family: Arial, sans-serif; color: #333; line-height: 1.6; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden;">' +
-      
+
       // Intestazione Email
       '<div style="background-color: #2980b9; color: #ffffff; padding: 20px; text-align: center;">' +
-        '<h2 style="margin: 0; font-size: 20px;">Compendio Parametri Attività</h2>' +
-        '<p style="margin: 5px 0 0 0; font-size: 14px; opacity: 0.9;">' + ctx.nomeAttivita + '</p>' +
+      '<h2 style="margin: 0; font-size: 20px;">Compendio Parametri Attività</h2>' +
+      '<p style="margin: 5px 0 0 0; font-size: 14px; opacity: 0.9;">' + ctx.nomeAttivita + '</p>' +
       '</div>' +
-      
+
       // Corpo del messaggio
       '<div style="padding: 20px; background-color: #ffffff;">' +
-        '<p>Gentile proponente,</p>' +
-        '<p>Di seguito ti riepiloghiamo il compendio aggiornato dei parametri registrati a sistema per la tua escursione:</p>' +
-        
-        // Box Compendio Tabellare
-        '<div style="background-color: #fcfcfc; border: 1px solid #e8e8e8; border-radius: 4px; padding: 10px; margin: 20px 0;">' +
-          htmlCompendio +
-        '</div>' +
-        
-        '<p style="font-size: 13px; color: #666;">Se riscontri inesattezze o necessiti di variazioni, ti invitiamo a contattare la segreteria o ad aggiornare i dati sul foglio Master.</p>' +
+      '<p>Gentile proponente,</p>' +
+      '<p>Di seguito ti riepiloghiamo il compendio aggiornato dei parametri registrati a sistema per la tua escursione:</p>' +
+
+      // Box Compendio Tabellare
+      '<div style="background-color: #fcfcfc; border: 1px solid #e8e8e8; border-radius: 4px; padding: 10px; margin: 20px 0;">' +
+      htmlCompendio +
       '</div>' +
-      
+
+      '<p style="font-size: 13px; color: #666;">Se riscontri inesattezze o necessiti di variazioni, ti invitiamo a contattare la segreteria o ad aggiornare i dati sul foglio Master.</p>' +
+      '</div>' +
+
       // Piè di pagina
       '<div style="background-color: #f4f6f7; padding: 12px; text-align: center; font-size: 11px; color: #7f8c8d; border-top: 1px solid #e0e0e0;">' +
-        'Messaggio generato automaticamente dal sistema di gestione attività.' +
+      'Messaggio generato automaticamente dal sistema di gestione attività.' +
       '</div>' +
-      
-    '</div>';
+
+      '</div>';
 
     // 6. Invio dell'email
     MailApp.sendEmail({

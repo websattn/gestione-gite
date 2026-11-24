@@ -34,16 +34,16 @@ function sincronizzaBatchMaster() {
   }
   ctx.conteggioElaborazioni = 0;
   ctx.conteggioAggiornamenti = 0;
-  
+
   // Genera l'array delle attività presenti solo nel foglio di gestione (che 
   //sono da eliminare)
   const attivitaMaster = ctx.datiMaster.slice(ctx.coordAttivitaMaster.riga + 1).map(riga => riga[ctx.coordAttivitaMaster.colonna]);
   const indiciOrfani = ctx.datiParametri
     .slice(ctx.coordAttivitaParametri.riga + 1) // elimina le righe prima delle intestazioni nei parametri
     .map((riga, idx) => (
-      { 
-        idx: ctx.coordAttivitaParametri.riga + 1 + idx, 
-        val: riga[ctx.coordAttivitaParametri.colonna] 
+      {
+        idx: ctx.coordAttivitaParametri.riga + 1 + idx,
+        val: riga[ctx.coordAttivitaParametri.colonna]
       }
     )) // costruisce un dizionario da indice a nome attività
     .filter(item => !attivitaMaster.includes(item.val)) // trova gli elementi con il nome attività non presente nel master
@@ -61,48 +61,20 @@ function sincronizzaBatchMaster() {
   const ultimaRigaSalvataStringa = props.getProperty('ULTIMA_RIGA');
   // Converte in intero e verifica che sia un numero valido maggiore di 0
   const parsedRiga = parseInt(ultimaRigaSalvataStringa, 10);
-  let ultimaRigaSalvata = ( !isNaN(parsedRiga) && parsedRiga >= ctx.coordAttivitaMaster.riga ) ? parsedRiga : ctx.coordAttivitaMaster.riga;
+  let ultimaRigaSalvata = (!isNaN(parsedRiga) && parsedRiga >= ctx.coordAttivitaMaster.riga) ? parsedRiga : ctx.coordAttivitaMaster.riga;
   var i = ultimaRigaSalvata + 1;
   //var i = 7; // Prima riga del foglio, riga 8
   // ============================
   // ATTENZIONE: QUI GLI INDICI DELLE RIGHE SONO QUELLI 0-BASED DELL'ARRAY. LA RIGA 1-BASED NEL FOGLIO SI OTTIENE AGGIUNGENDO 1
   // ============================
   while (true) {
+    // Sincronizzazione del contenuto relativo ad una attività sul master
+    // con la riga corrispondente nel foglio dei parametri.
     console.log("==== Elaboro la riga " + (i + 1) + " nel foglio Master"); // Stampa il n. di riga 1-based del foglio
-    console.log("  Estraggo la riga del Master come dizionario")
-    ctx.masterRow = {
-      "content": getRowAsDictionaryFast(ctx.datiMaster, ctx.coordAttivitaMaster, i),
-      "index": i
-    }
-    ctx.nomeAttivita = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-    // Se il nome dell'attività nel master è definito elabora la riga
-    if ( ctx.nomeAttivita ) {
-      console.log("  Nome dell'attività: " + ctx.nomeAttivita);
-      console.log("  Calcolo o genero la riga corrispondente nei parametri");
-      let indiceRigaParametri = ctx.datiParametri.findIndex(row => row[ctx.coordAttivitaParametri.colonna] === ctx.nomeAttivita);
-      // Se la riga non esiste la crea
-      if (indiceRigaParametri === -1) {
-        console.log("  ➕ La riga non esiste, quindi la creo");
-        const numCols = ctx.datiParametri[ctx.coordAttivitaParametri.riga].length;
-        // Costruisce una riga della lunghezza giusta e inserisce il campo relativo al nome dell'attività
-        const nuovaRiga = Array.from({ length: numCols }, (_, index) => index === ctx.coordAttivitaParametri.colonna ? ctx.nomeAttivita : "");
-        ctx.datiParametri.push(nuovaRiga);
-        indiceRigaParametri = ctx.datiParametri.length - 1;
-      }
-      // Integrazione del contenuto della riga nel contesto: dizionario del contenuto e indice
-      ctx.parameterRow = {
-        "content": getRowAsDictionaryFast(ctx.datiParametri, ctx.coordAttivitaParametri, indiceRigaParametri),
-        "index": indiceRigaParametri
-      }
-      // Sincronizzazione del contenuto relativo ad una attività sul master
-      // con la riga corrispondente nel foglio dei parametri.
-      try {
-      sincronizzaAttivita(ctx);
-      } catch (err) {
-        console.error(`  Errore nella gestione della riga ${i+1} del foglio master: ${ctx.nomeAttivita}: ${err.message}`);
-      }
-    } else {
-      console.log("\"" + CONFIG.COL_NOME_ATTIVITA + "\" non definita nella riga " + ( i + 1 ));
+    try {
+      sincronizzaAttivita(i, ctx);
+    } catch (err) {
+      console.error(`  Errore nella gestione della riga ${i + 1} del foglio master: ${ctx.nomeAttivita}: ${err.message}`);
     }
     // Se ho raggiunto l'ultima riga imposto l'ultima riga processata alla riga
     // di intestazione (pronta per essere incrementata e processare la prima
@@ -141,7 +113,7 @@ function generaContesto() {
   try {
     ctx.sheetMaster = SpreadsheetApp.openById(CONFIG.MASTER_SPREADSHEET_ID).getSheetByName(CONFIG.MASTER_SHEET_NAME);
   } catch (e) {
-    console.error("❌ Errore nell'apertura del foglio master " + CONFIG.MASTER_SHEET_NAME + " nel file " +  CONFIG.MASTER_SPREADSHEET_ID);
+    console.error("❌ Errore nell'apertura del foglio master " + CONFIG.MASTER_SHEET_NAME + " nel file " + CONFIG.MASTER_SPREADSHEET_ID);
     throw e;
   }
   // Scarica i dati dal master
@@ -154,11 +126,11 @@ function generaContesto() {
   }
   // Calcola le coordinate dell'intestazione
   ctx.coordAttivitaMaster = localizzaNomeAttivita(ctx.datiMaster);
-  if ( ctx.coordAttivitaMaster === null ) {
+  if (ctx.coordAttivitaMaster === null) {
     console.error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio master");
     throw new Error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio master");
   }
-  
+
   // Recupera i dati nello sheet dei parametri
   console.log("Acquisisco il contenuto del foglio dei parametri nello spreadsheet locale")
   ctx.sheetParametri = null;
@@ -177,7 +149,7 @@ function generaContesto() {
   }
   // Calcola le coordinate dell'intestazione
   ctx.coordAttivitaParametri = localizzaNomeAttivita(ctx.datiParametri);
-  if ( ctx.coordAttivitaParametri === null ) {
+  if (ctx.coordAttivitaParametri === null) {
     console.error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio parametri");
     throw new Error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio parametri");
   }
@@ -246,12 +218,12 @@ function rimuoviOrfani(ctx) {
   // Step 1: Genera l'array delle attività presenti solo nel foglio di gestione (che sono da eliminare)
   const attivitaMaster = ctx.datiMaster.slice(ctx.coordAttivitaMaster.riga + 1).map(riga => riga[ctx.coordAttivitaMaster.colonna]);
   const indiciOrfani = ctx.datiParametri
-  .map((riga, idx) => ({ idx, val: riga[ctx.coordAttivitaParametri.colonna] })) // costruisce un dizionario da indice a nome attività
-  .filter(item => ( item.idx >= ctx.coordAttivitaMaster.riga ) && !attivitaMaster.includes(item.val)) // trova gli elementi con il nome attività non presente nel master
-  .map(item => item.idx); // costruisce l'array con i soli indici
+    .map((riga, idx) => ({ idx, val: riga[ctx.coordAttivitaParametri.colonna] })) // costruisce un dizionario da indice a nome attività
+    .filter(item => (item.idx >= ctx.coordAttivitaMaster.riga) && !attivitaMaster.includes(item.val)) // trova gli elementi con il nome attività non presente nel master
+    .map(item => item.idx); // costruisce l'array con i soli indici
   // Step 2: Rimuove le righe non presenti nel master partendo dall'ultima, altrimenti gli indici dovrebbero scorrere in alto
   console.log("Identificati " + indiciOrfani.length + " attività non corrispondenti a gite nel master")
   indiciOrfani
-  .sort((a, b) => b - a)
-  .forEach(i => cleanUpByIndex(i, ctx));
+    .sort((a, b) => b - a)
+    .forEach(i => cleanUpByIndex(i, ctx));
 }
