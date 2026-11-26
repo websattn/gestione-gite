@@ -1,5 +1,5 @@
 /**
- * Funzione orchestratrice principale che gestisce la sequenza rigorosa:
+ * Funzione orchestratrice principale che gestisce la sequenza:
  * 1. Creazione o verifica della riga nel foglio Parametri
  * 2. Sincronizzazione dati anagrafici (Data) e Digest dal Master
  * 3. Generazione Modulo di Iscrizione

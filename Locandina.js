@@ -35,82 +35,27 @@ function generaLocandina(ctx) {
    * 2. COMPILAZIONE TEMPLATE E SALVATAGGIO PDF SU DRIVE
    * ==========================================
    */
-  function generaPdf(ctx, newMasterRow) {
-    /**
-     * Unisce i dizionari del Master e dei Parametri, sostituisce i tag nel template HTML
-     * e gestisce la visibilità dei blocchi rimuovendo la classe 'hidden' dove il dato è presente.
-     *
-     * @param {string} htmlContent - Il testo HTML grezzo letto dal template.
-     * @param {Object} masterRow - Dizionario con i dati provenienti dal foglio Master.
-     * @param {Object} parameterRow - Dizionario con i dati provenienti dal foglio Parametri.
-     * @return {string} Il codice HTML popolato e ripulito.
-     */
-    function applicaDizionarioAutomatico(ctx, newMasterRow, htmlContent) {
-      // 1. Uniamo i dizionari di dati
-      const dati = { ...newMasterRow, ...ctx.parameterRow.content };
-      console.log("      Formattazione user-frienly delle date");
-      // Sostituzione delle date grezze con date formattate
-      const test = Object.entries(dati);
-      const datiConOraFormattata = Object.fromEntries(
-        Object.entries(dati).map(([chiave, valore]) => {
-          // 1. Gestione della data semplice
-          if (chiave === "data") {
-            return [chiave, formattaData(valore)];
-          }
-          // 2. Gestione delle date con ora
-          if (chiave.startsWith("apertura_soci_")) {
-            return [chiave, formattaDataOra(valore)];
-          }
-          return [chiave, valore];
-        })
-      );
-      // 2. Iterazione principale per la sostituzione e sblocco
-      console.log("      Sostituzione dei valori ai tag nel template");
-      for (let chiave in datiConOraFormattata) {
-        // Il nome del tag nel template è costruito con il nome della colonnanormalizzato
-        // racchiuso tra due parentesi graffe
-        // SCELTA INFELICE, se poi deve essere inserito in una regexp, dove { } hanno significati specifici
-        const tagName = "{{" + chiave + "}}";
-        const valoreFinal = datiConOraFormattata[chiave];
-        // Se il campo ha un valore, rimuoviamo in modo sicuro la classe 'hidden' dal div circostante
-        if (valoreFinal !== "") {
-          // Questo fa match con il div che contiene il tag in modo OSCURO
-          // Da rifare con HtmlService
-          // Il replace serve a fare escape di ogni carattere speciale per regexp (ad es. { e })
-          var patternDivSicuro = new RegExp("(<div\\b[^>]*class=['\"][^'\"]*\\bhidden\\b[^'\"]*['\"][^>]*)>([^<]*(?:<(?!\\/div\\b)[^<]*)*?" +
-            tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + "(?:[^<]*(?:<(?!\\/div\\b)[^<]*)*?)*)<\\/div>", "gi");
-          // poco utile
-          if (patternDivSicuro.test(htmlContent)) {
-            // Logger.log("Sblocco sicuro DIV per la chiave: " + chiaveNorm);
-            // questo rimuove la parola "hidden" con un callback
-            htmlContent = htmlContent.replace(patternDivSicuro, function (match, attrApertura, contenutoInterno) {
-              var attrPuliti = attrApertura.replace(/\bhidden\b/g, "").replace(/\s+/g, " ");
-              return "<div" + attrPuliti + ">" + contenutoInterno + "</div>";
-            });
-          }
-        }
-        // Sostituisce il tag con il valore associato alla chiave
-        htmlContent = htmlContent.replace(new RegExp(tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
-        //htmlContent = htmlContent.replace(new RegExp(tagName2.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
-      }
-      // Pulizia finale di eventuali tag orfani
-      htmlContent = htmlContent.replace(/\{\{\s*[a-z0-9_]+\s*\}\}/gi, "");
-      return htmlContent;
+  function generaPdf(ctx) {
+    // Creazione dizionario completo
+    const dati = {
+      ...ctx.masterRow.content,
+      ...ctx.parameterRow.content,
+      "sezione_aggiornamenti": compilaSezioneAggiornamenti(nomeAttivita)
     }
-
+    /*
     console.info("      Acquisizione del template")
     const templateFile = DriveApp.getFileById(CONFIG.TEMPLATE_HTML_ID);
-    const htmlTemplate = templateFile.getBlob().getDataAsString();
+    const ctx.locandina = templateFile.getBlob().getDataAsString(); */
     // Applica le sostituzioni e pulisce i tag hidden
 
     console.log("    Generazione della locandina dai dati negli array del master e dei parametri");
-    const htmlCompilato = applicaDizionarioAutomatico(ctx, newMasterRow, htmlTemplate);
+    const htmlCompilato = sostituzioneTag(dati, ctx.templateLocandina);
     console.log("      Generazione della locandina completata (HTML)");
     // Crea blob html
     const blobHtml = Utilities.newBlob(htmlCompilato, 'text/html', 'temp_locandina.html');
     // Crea il nome file con timestamp
     console.log("      Generazione nome file con timestamp");
-    const prefissoData = ottieniPrefissoData(ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)]);
+    const prefissoData = ottieniPrefissoData(ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_DATA)]);
     const nomeFilePdf = prefissoData + "_" + nomeAttivita + " - Locandina.pdf";
     // Converte il blob html in pdf
     console.log("      Conversione in pdf")
@@ -133,22 +78,69 @@ function generaLocandina(ctx) {
   // Estrazione nome attività
   const nomeAttivita = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
   try {
-    // Creazione riga master con sezione aggiornamenti
-    const newMasterRow = {
-      ...ctx.masterRow.content,
-      "sezione_aggiornamenti": compilaSezioneAggiornamenti(nomeAttivita)
-    }
     // Generazione e salvataggio PDF su Drive
-    const pdfUrl = generaPdf(ctx, newMasterRow);
+    const pdfUrl = generaPdf(ctx);
     ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_LOCANDINA)] = pdfUrl;
     // Necessario sincronizzare perchè viene sempre creata una nuova locandina, e la precedente è distrutta
     syncParameterRow(ctx.sheetParametri, ctx.parameterRow);
-  
+
     console.info("    ✔️ La locandina è stata creata con successo");
     return pdfUrl;
   } catch (err) {
     console.error("    ERRORE in generaLocandinaPerAttivita: " + err.message);
     return null;
   }
+}
+
+/**
+ * Sostituisce i tag nel template HTML e gestisce la visibilità dei blocchi
+ * rimuovendo la classe 'hidden' dove il dato è presente.
+ *
+ * @param {string} template - Il testo HTML grezzo letto dal template.
+ * @param {Object} masterRow - Dizionario con i dati provenienti dal foglio Master.
+ * @param {Object} parameterRow - Dizionario con i dati provenienti dal foglio Parametri.
+ * @return {string} Il codice HTML popolato e ripulito.
+ */
+function sostituzioneTag(dati, template) {
+  console.log("      Sostituzione dei valori ai tag nel template");
+  for (let chiave in dati) {
+    // Il nome del tag nel template è costruito con il nome della colonnanormalizzato
+    // racchiuso tra due parentesi graffe
+    // SCELTA INFELICE, se poi deve essere inserito in una regexp, dove { } hanno significati specifici
+    const tagName = "{{" + chiave + "}}";
+    var valore;
+    if (chiave === normalizzaStringa(CONFIG.COL_DATA)) {
+      if ( ! dati[normalizzaStringa(CONFIG.COL_DATA2)] ) {
+        valore = formattaData(dati[chiave]);
+      } else {
+        valore = `Dal ${formattaData(dati[chiave])} al ${formattaData(dati[normalizzaStringa(CONFIG.COL_DATA2)])}`;
+      }
+    } else {
+      valore = dati[chiave];
+    }
+    // Se il campo ha un valore, rimuoviamo in modo sicuro la classe 'hidden' dal div circostante
+    if (valore !== "") {
+      // Questo fa match con il div che contiene il tag in modo OSCURO
+      // Da rifare con HtmlService
+      // Il replace serve a fare escape di ogni carattere speciale per regexp (ad es. { e })
+      var patternDivSicuro = new RegExp("(<div\\b[^>]*class=['\"][^'\"]*\\bhidden\\b[^'\"]*['\"][^>]*)>([^<]*(?:<(?!\\/div\\b)[^<]*)*?" +
+        tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + "(?:[^<]*(?:<(?!\\/div\\b)[^<]*)*?)*)<\\/div>", "gi");
+      // poco utile
+      if (patternDivSicuro.test(template)) {
+        // Logger.log("Sblocco sicuro DIV per la chiave: " + chiaveNorm);
+        // questo rimuove la parola "hidden" con un callback
+        template = template.replace(patternDivSicuro, function (match, attrApertura, contenutoInterno) {
+          var attrPuliti = attrApertura.replace(/\bhidden\b/g, "").replace(/\s+/g, " ");
+          return "<div" + attrPuliti + ">" + contenutoInterno + "</div>";
+        });
+      }
+    }
+    // Sostituisce il tag con il valore associato alla chiave
+    template = template.replace(new RegExp(tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valore);
+    //htmlContent = htmlContent.replace(new RegExp(tagName2.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), valoreFinal);
+  }
+  // Pulizia finale di eventuali tag orfani
+  template = template.replace(/\{\{\s*[a-z0-9_]+\s*\}\}/gi, "");
+  return template;
 }
 

@@ -31,3 +31,35 @@ function cancellaEventiCalendarioPrincipale() {
     ? `Prova completata: ${eventi.length} eventi individuati (nessuno eliminato).`
     : `Operazione completata: ${eliminati} eventi eliminati.`);
 }
+
+function formattaData(data) {
+  if (data instanceof Date) {
+    var giorno = data.getDate();
+    var mesi = [
+      "gennaio", "febbraio", "marzo", "aprile",
+      "maggio", "giugno", "luglio", "agosto",
+      "settembre", "ottobre", "novembre", "dicembre"
+    ];
+    var mese = mesi[data.getMonth()];
+    var anno = data.getFullYear();
+    return giorno + " " + mese + " " + anno;
+  } else {
+    Logger.log("    Il valore non è un oggetto Date nativo: " + data);
+    throw new Error("    Il valore non è un oggetto Date nativo: " + data)
+  }
+}
+
+function formattaDataOra(ora) {
+  if (ora instanceof Date) {
+    var giorno = ("0" + ora.getDate()).slice(-2);
+    var mese = ("0" + (ora.getMonth() + 1)).slice(-2);
+    var anno = ora.getFullYear();
+    var ore = ("0" + ora.getHours()).slice(-2);
+    var minuti = ("0" + ora.getMinutes()).slice(-2);
+    return giorno + "/" + mese + "/" + anno + " alle " + ore + ":" + minuti;
+  } else {
+    Logger.log("    Il campo 'data' o 'data2' non è un oggetto Date nativo: " + data);
+    throw new Error("    Il campo 'data' o 'data2' non è un oggetto Date nativo: " + data)
+  }
+}
+

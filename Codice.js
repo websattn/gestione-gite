@@ -1,5 +1,3 @@
-
-
 // ==========================================
 // FUNZIONI DI UTILITÀ E SUPPORTO
 // ==========================================
@@ -34,8 +32,6 @@ function calcolaDigestRiga(rowValues, numeroAggiornamenti) {
   }
   return hashHex;
 }
-
-
 
 /**
  * Cerca dinamicamente la riga di intestazione (scansionando le prime righe del foglio 
@@ -306,50 +302,20 @@ function ottieniPrefissoData(valoreData) {
   return "" + anno + mese + giorno;
 }
 
-function formattaData(valoreGrezzo) {
-  if (valoreGrezzo instanceof Date) {
-    var giorno = valoreGrezzo.getDate();
-    var mesi = [
-      "gennaio", "febbraio", "marzo", "aprile",
-      "maggio", "giugno", "luglio", "agosto",
-      "settembre", "ottobre", "novembre", "dicembre"
-    ];
-    var mese = mesi[valoreGrezzo.getMonth()];
-    var anno = valoreGrezzo.getFullYear();
-    return giorno + " " + mese + " " + anno;
-  }
-  if (valoreGrezzo !== undefined && valoreGrezzo !== null && String(valoreGrezzo).trim() !== "") {
-    Logger.log("AVVISO: Il campo 'data' non è un oggetto Date nativo: " + valoreGrezzo);
-    return String(valoreGrezzo).trim();
-  }
-  return "";
-}
 
-function formattaDataOra(valoreGrezzo) {
-  if (valoreGrezzo instanceof Date) {
-    var giorno = ("0" + valoreGrezzo.getDate()).slice(-2);
-    var mese = ("0" + (valoreGrezzo.getMonth() + 1)).slice(-2);
-    var anno = valoreGrezzo.getFullYear();
-    var ore = ("0" + valoreGrezzo.getHours()).slice(-2);
-    var minuti = ("0" + valoreGrezzo.getMinutes()).slice(-2);
+
+function formattaDataOra(ora) {
+  if (ora instanceof Date) {
+    var giorno = ("0" + ora.getDate()).slice(-2);
+    var mese = ("0" + (ora.getMonth() + 1)).slice(-2);
+    var anno = ora.getFullYear();
+    var ore = ("0" + ora.getHours()).slice(-2);
+    var minuti = ("0" + ora.getMinutes()).slice(-2);
     return giorno + "/" + mese + "/" + anno + " alle " + ore + ":" + minuti;
+  } else {
+    Logger.log("    Il campo 'data' o 'data2' non è un oggetto Date nativo: " + data);
+    throw new Error("    Il campo 'data' o 'data2' non è un oggetto Date nativo: " + data)
   }
-  
-  if (valoreGrezzo !== undefined && valoreGrezzo !== null && String(valoreGrezzo).trim() !== "") {
-    // Tentativo di parsing nel caso arrivi come stringa ISO o timestamp
-    var d = new Date(valoreGrezzo);
-    if (!isNaN(d.getTime())) {
-      var giorno = ("0" + d.getDate()).slice(-2);
-      var mese = ("0" + (d.getMonth() + 1)).slice(-2);
-      var anno = d.getFullYear();
-      var ore = ("0" + d.getHours()).slice(-2);
-      var minuti = ("0" + d.getMinutes()).slice(-2);
-      return giorno + "/" + mese + "/" + anno + " alle " + ore + ":" + minuti;
-    }
-    return String(valoreGrezzo).trim();
-  }
-  
-  return "";
 }
 
 /** 

@@ -154,6 +154,15 @@ function generaContesto() {
     throw new Error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio parametri");
   }
 
+  ctx.templateLocandina = null;
+  try {
+    console.info("Acquisizione del template della locandina")
+    const templateFile = DriveApp.getFileById(CONFIG.TEMPLATE_HTML_ID);
+    ctx.templateLocandina = templateFile.getBlob().getDataAsString();
+  } catch (e) {
+    console.error("❌ Errore nell'acquisizione del template della locandina " + CONFIG.TEMPLATE_HTML_ID);
+    throw e;
+  }
   return ctx;
 }
 
