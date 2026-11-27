@@ -8,7 +8,7 @@
  * @param {number} maxAggiornamentiPesanti - Il tetto massimo di elaborazioni pesanti (default: 20).
  * @param {number} tempoLimiteSecondi - Timeout di sicurezza in secondi (default: 240).
  */
-function sincronizzaBatchMaster() {
+function sincronizza() {
   // Inizializzazione del PropertiesService
   const props = PropertiesService.getScriptProperties();
   /**
@@ -34,6 +34,7 @@ function sincronizzaBatchMaster() {
   }
   ctx.conteggioElaborazioni = 0;
   ctx.conteggioAggiornamenti = 0;
+  ctx.conteggioCreazioni = 0;
 
   // Genera l'array delle attività presenti solo nel foglio di gestione (che 
   //sono da eliminare)
@@ -50,6 +51,7 @@ function sincronizzaBatchMaster() {
     .map(item => item.idx); // costruisce l'array con i soli indici
   // Rimuove le righe non presenti nel master partendo dall'ultima, altrimenti gli indici dovrebbero scorrere in alto
   console.log("Identificati " + indiciOrfani.length + " attività non corrispondenti a gite nel master")
+  const logRimosse = indiciOrfani.length;
   indiciOrfani
     .sort((a, b) => b - a)
     .forEach(i => cleanUpByIndex(i, ctx));
@@ -66,6 +68,8 @@ function sincronizzaBatchMaster() {
   //var i = 7; // Prima riga del foglio, riga 8
   // ============================
   // ATTENZIONE: QUI GLI INDICI DELLE RIGHE SONO QUELLI 0-BASED DELL'ARRAY. LA RIGA 1-BASED NEL FOGLIO SI OTTIENE AGGIUNGENDO 1
+  const logPrima = i;
+  var logUltima;
   // ============================
   while (true) {
     // Sincronizzazione del contenuto relativo ad una attività sul master
@@ -82,6 +86,7 @@ function sincronizzaBatchMaster() {
     if (i === ctx.datiMaster.length - 1) {
       console.log("📍 INTERRUZIONE: Ho raggiunto l'ultima riga");
       props.setProperty('ULTIMA_RIGA', ctx.coordAttivitaMaster.riga);
+      logUltima = i;
       break;
     }
     // Calcolo tempo di esecuzione ed interruzione al timeout
@@ -90,12 +95,24 @@ function sincronizzaBatchMaster() {
     if (elapsedTimeSeconds > tempoLimiteSecondi) {
       console.log("⏱️ INTERRUZIONE: Ho raggiunto il tempo limite di " + tempoLimiteSecondi.toFixed(1) + "s. Tempo di elaborazione " + elapsedTimeSeconds.toFixed(1) + "s");
       props.setProperty('ULTIMA_RIGA', i);
+      logUltima = i;
       break;
     }
     // Preparaze della prossima iterazione
     i = i + 1;
   }
   console.log("📊 Riepilogo Batch: Eseguiti " + ctx.conteggioAggiornamenti + " aggiornamenti e " + ctx.conteggioElaborazioni + " scansioni in " + elapsedTimeSeconds.toFixed(1) + "s");
+  const logData = [
+    logRimosse,
+    logPrima,
+    logUltima,
+    ctx.conteggioElaborazioni,
+    ctx.conteggioAggiornamenti,
+    ctx.conteggioCreazioni,
+    Number(elapsedTimeSeconds.toFixed(1).replace(",", ".")),
+    Number((elapsedTimeSeconds/ctx.conteggioElaborazioni).toFixed(1).replace(",", "."))
+];
+  scriviRigaLog(logData);
 }
 
 /**
@@ -235,4 +252,24 @@ function rimuoviOrfani(ctx) {
   indiciOrfani
     .sort((a, b) => b - a)
     .forEach(i => cleanUpByIndex(i, ctx));
+}
+
+/**
+ * Aggiunge una riga al foglio "Log" con timestamp iniziale e valori di logData.
+ * @param {Array<*>} logData - Valori da accodare dopo il timestamp.
+ * @param {string} [nomeFoglio="Log"] - Nome del foglio di destinazione.
+ */
+function scriviRigaLog(logData) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheetName = "Log";
+  const sheet = ss.getSheetByName(sheetName);
+
+  if (!sheet) {
+    throw new Error(`Foglio "${sheetName}" non trovato nello spreadsheet attivo.`);
+  }
+
+  const valori = Array.isArray(logData) ? logData : [logData];
+  const riga = [new Date(), ...valori];
+
+  sheet.appendRow(riga);
 }

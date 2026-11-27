@@ -30,6 +30,7 @@ function sincronizzaAttivita(i, ctx) {
     const nuovaRiga = Array.from({ length: numCols }, (_, index) => index === ctx.coordAttivitaParametri.colonna ? ctx.nomeAttivita : "");
     ctx.datiParametri.push(nuovaRiga);
     indiceRigaParametri = ctx.datiParametri.length - 1;
+    ctx.conteggioCreazioni = ctx.conteggioCreazioni + 1;
   }
   // Integrazione del contenuto della riga nel contesto: dizionario del contenuto e indice
   ctx.parameterRow = {

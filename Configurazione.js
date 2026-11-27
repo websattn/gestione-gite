@@ -43,6 +43,9 @@ var CONFIG = {
   // Nomi nel foglio degli aggiornamenti
   COL_TESTO_AGGIORNAMENTO: "Aggiornamento",
 
+  // Costanti nella generazione della locandina
+  MIN_LUNGHEZZA_DESCRIZIONE: 120, //parole
+
   // Nomi delle cartelle in Google Drive
   ROOT_FOLDER: "V_0.3",
   SUB_TEMPLATE: "Template",
@@ -62,9 +65,14 @@ var CONFIG = {
   // MASTER_RISPOSTE_AGG_ID: "1lil-m7ZfdL0gf3nVDBSAs9nSMafdfog4-xY9OhCqlnw",
 
   // Calendario
-//  CALENDAR_ID: "websattn@gmail.com",
+  //  CALENDAR_ID: "websattn@gmail.com",
   CALENDAR_ID: "198a9c3083030d30765b9f4df0b20348712c3d35511d31c079384a1d6f5e2cad@group.calendar.google.com",
 
   // Modulo di iscrizione
-  TITOLO_NOTE: "Note"
+  TITOLO_NOTE: "Note",
+
+  // Gemini
+  GEMINI_MODEL: "gemini-3.1-flash-lite",
+  GEMINI_TEMPERATURE: 0.4,
+  GEMINI_API_KEY_PROPERTY: "GEMINI_API_KEY"
 };

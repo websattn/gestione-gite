@@ -303,7 +303,7 @@ function ottieniPrefissoData(valoreData) {
 }
 
 
-
+/*
 function formattaDataOra(ora) {
   if (ora instanceof Date) {
     var giorno = ("0" + ora.getDate()).slice(-2);
@@ -317,7 +317,7 @@ function formattaDataOra(ora) {
     throw new Error("    Il campo 'data' o 'data2' non è un oggetto Date nativo: " + data)
   }
 }
-
+*/
 /** 
  * ==========================================
  * 1. GENERAZIONE SEZIONE AGGIORNAMENTI (Telescrivente)

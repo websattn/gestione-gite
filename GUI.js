@@ -2,6 +2,7 @@ function onOpen(e) {
   SpreadsheetApp.getUi()
     .createMenu("🏔️ Gestione Escursioni")
     .addItem("Ricalcolo soft", "ricalcoloSoft")
+    .addItem("Scansione completa", "sincronizza")
     .addToUi();
 }
 
