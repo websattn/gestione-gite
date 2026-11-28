@@ -110,8 +110,8 @@ function sincronizza() {
     ctx.conteggioAggiornamenti,
     ctx.conteggioCreazioni,
     Number(elapsedTimeSeconds.toFixed(1).replace(",", ".")),
-    Number((elapsedTimeSeconds/ctx.conteggioElaborazioni).toFixed(1).replace(",", "."))
-];
+    Number((elapsedTimeSeconds / ctx.conteggioElaborazioni).toFixed(1).replace(",", "."))
+  ];
   scriviRigaLog(logData);
 }
 
@@ -171,13 +171,13 @@ function generaContesto() {
     throw new Error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio parametri");
   }
 
+  // Acquisisce il template della locandina
   ctx.templateLocandina = null;
   try {
-    console.info("Acquisizione del template della locandina")
-    const templateFile = DriveApp.getFileById(CONFIG.TEMPLATE_HTML_ID);
-    ctx.templateLocandina = templateFile.getBlob().getDataAsString();
+    console.info("Acquisizione del template della locandina");
+    ctx.templateLocandina = HtmlService.createHtmlOutputFromFile(CONFIG.TEMPLATE_HTML_NAME).getContent();
   } catch (e) {
-    console.error("❌ Errore nell'acquisizione del template della locandina " + CONFIG.TEMPLATE_HTML_ID);
+    console.error("❌ Errore nell'acquisizione del template della locandina (" + CONFIG.TEMPLATE_HTML_NAME + "): " + e.message);
     throw e;
   }
   return ctx;

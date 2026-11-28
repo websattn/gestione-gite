@@ -44,6 +44,7 @@ var CONFIG = {
   COL_TESTO_AGGIORNAMENTO: "Aggiornamento",
 
   // Costanti nella generazione della locandina
+  TEMPLATE_HTML_NAME: "locandina",
   MIN_LUNGHEZZA_DESCRIZIONE: 120, //parole
 
   // Nomi delle cartelle in Google Drive
@@ -54,8 +55,8 @@ var CONFIG = {
   FOLDER_PDF_ID: "1qPbGrP1tqsIGKt2zw2W9DDQ5cHFVRunp",
   
   // Nomi dei file di template
-  TEMPLATE_LOCANDINA: "locandina.html",
-  TEMPLATE_HTML_ID: "17v3nylyJcMwRVTLPB3Xh9Xu8kQnBUPkG",
+  //TEMPLATE_LOCANDINA: "locandina.html",
+  //TEMPLATE_HTML_ID: "17v3nylyJcMwRVTLPB3Xh9Xu8kQnBUPkG",
   TEMPLATE_MODULO_ISCRIZIONE: "Iscrizioni",
   
   // Google Form Globale per gli Aggiornamenti

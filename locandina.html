@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang='it'>
+<head>
+ <meta charset='UTF-8'>
+ <style>
+ @page { size: A4; margin: 10mm; }
+ 
+ body { 
+ font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; 
+ color: #2c3e50; 
+ line-height: 1.5; 
+ margin: 0; 
+ padding: 0; 
+ background-color: #f0f2f5; 
+ font-size: 14px; 
+ }
+
+ /* CLASSE DI VISIBILITÀ CONDIZIONALE */
+ .tagged {
+   /* Viene rimosso quando il tag contenuto è vuoto */
+ }
+
+ .page-container {
+ max-width: 780px;
+ margin: 20px auto;
+ background: #ffffff;
+ padding: 25px 12px;
+ border-radius: 10px;
+ box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+ box-sizing: border-box;
+ }
+
+ .header { 
+ text-align: center; 
+ border-bottom: 3px solid #2980b9; 
+ padding-bottom: 15px; 
+ margin-bottom: 20px; 
+ }
+ 
+ .logo { max-height: 75px; margin-bottom: 8px; }
+ .sezione-sat { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; color: #7f8c8d; margin-bottom: 4px; font-weight: bold; }
+ 
+ h1 { font-size: 25px; color: #2c3e50; margin: 8px 0 4px 0; }
+ 
+ .sottotitolo-gruppo { font-size: 15px; color: #34495e; font-weight: 600; margin-bottom: 0; }
+ 
+ .title-date-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ margin-bottom: 20px;
+ border-bottom: 2px solid #ecf0f1;
+ padding-bottom: 12px;
+ }
+
+ .data-evidenza { 
+ font-size: 14px; 
+ color: #2980b9; 
+ font-weight: bold; 
+ text-transform: uppercase;
+ background: #eaf2f8;
+ padding: 5px 10px;
+ border-radius: 6px;
+ white-space: nowrap;
+ }
+
+ .titolo-wrapper {
+ text-align: right;
+ flex-grow: 1;
+ padding-left: 15px;
+ }
+
+ .grid-info { display: block; width: 100%; margin-bottom: 20px; background: #f8f9fa; border-radius: 8px; padding: 18px 12px; box-sizing: border-box; }
+ .info-item { margin-bottom: 12px; border-bottom: 1px solid #e9ecef; padding-bottom: 8px; }
+ .info-item:last-child { margin-bottom: 0; border-bottom: none; padding-bottom: 0; }
+ 
+ .label { font-weight: bold; color: #34495e; font-size: 12px; text-transform: uppercase; display: block; margin-bottom: 3px; letter-spacing: 1px; }
+ .value { font-size: 15px; color: #2c3e50; font-weight: 500; }
+ 
+ .box-descrizione { background: #ffffff; border-left: 5px solid #2980b9; padding: 12px 0 12px 12px; margin-bottom: 20px; font-size: 14px; line-height: 1.6; }
+ .box-descrizione h3 { margin-top: 0; color: #2980b9; font-size: 17px; margin-bottom: 5px; }
+ 
+ .attivita-sottotitolo { font-size: 14px; color: #34495e; font-weight: 600; margin-bottom: 10px; font-style: italic; }
+ 
+ .partenza-container { margin-top: 12px; border-top: 1px dashed #dcdde1; padding-top: 10px; }
+ .partenza-label { font-weight: bold; color: #2980b9; font-size: 11px; text-transform: uppercase; display: block; margin-bottom: 2px; letter-spacing: 1px; }
+ .partenza-value { font-size: 14px; color: #2c3e50; font-weight: 500; }
+
+ .footer { margin-top: 25px; text-align: center; font-size: 10px; color: #95a5a6; border-top: 1px solid #ecf0f1; padding-top: 8px; }
+
+ @media (max-width: 600px) {
+ .page-container { margin: 0; border-radius: 0; padding: 10px 8px; box-shadow: none; }
+ .title-date-row { flex-direction: column-reverse; align-items: flex-start; }
+ .titolo-wrapper { text-align: left; padding-left: 0; margin-bottom: 8px; }
+ }
+ </style>
+</head>
+<body>
+
+ <div class="page-container">
+ <div class='header'>
+ <img src='https://drive.google.com/uc?export=view&id=1Qrsrou6NpNlUAAFcAhuDDELD6PfQ0N1W' class='logo' alt='Logo SAT' />
+ <div class='sezione-sat'>SAT - Società Alpinisti Tridentini</div>
+ <h1>TAG_nome_attivita</h1>
+ <div class='sottotitolo-gruppo tagged'>TAG_catena_luogo </div>
+ <div class='sottotitolo-gruppo tagged'> TAG_altezza_massimam slm</div>
+ </div>
+ 
+ <div class='title-date-row'>
+ <div class='data-evidenza'>TAG_data</div>
+ <div class='titolo-wrapper'></div>
+ </div>
+
+ <div class='box-descrizione'>
+ <h3>Presentazione dell'attività</h3>
+ <div class='attivita-sottotitolo tagged'>TAG_descrizione_in_breve</div>
+ <p>TAG_descrizione</p>
+ 
+ <div class='partenza-container tagged'>
+ <span class='partenza-label'>Punto di partenza</span>
+ <span class='partenza-value'>TAG_punto_di_partenza</span>
+ </div>
+ </div>
+
+ <div class='grid-info'>
+ <div class='info-item tagged'>
+ <span class='label'>Difficoltà</span>
+ <span class='value'>TAG_difficolta</span>
+ </div>
+ <div class='info-item tagged'>
+ <span class='label'>Dislivello</span>
+ <span class='value'>TAG_dislivello_m m</span>
+ </div>
+ <div class='info-item tagged'>
+ <span class='label'>Durata</span>
+ <span class='value'>TAG_durata_h_mm</span>
+ </div>
+ <div class='info-item tagged'>
+ <span class='label'>Accompagnatore</span>
+ <span class='value'>TAG_accompagnatore</span>
+ </div>
+ <div class='info-item tagged'>
+ <span class='label'>Categoria</span>
+ <span class='value'>TAG_categoria</span>
+ </div>
+ </div>
+
+ <!-- SEZIONE ISCRIZIONI -->
+ <div class="box-iscrizioni" style="background: #f8f9fa; border: 1px solid #e9ecef; border-left: 5px solid #27ae60; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+ <h3 style="margin-top: 0; color: #27ae60; font-size: 16px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">Informazioni Iscrizioni</h3>
+ 
+ <!-- Info iscrizione dal Master -->
+ <div class="tagged" style="margin-bottom: 10px; font-size: 14px; color: #2c3e50;">
+ TAG_info_iscrizione
+ </div>
+
+ <!-- Link al modulo di iscrizione -->
+ <div class="tagged" style="margin-bottom: 12px;">
+ <a href="TAG_iscrizione" target="_blank" style="display: inline-block; background-color: #27ae60; color: #ffffff; padding: 8px 15px; border-radius: 5px; text-decoration: none; font-weight: bold; font-size: 13px;">Compila il Modulo di Iscrizione</a>
+ </div>
+
+ <!-- Dettagli aperture -->
+ <div style="border-top: 1px dashed #dcdde1; padding-top: 10px; font-size: 13px; color: #34495e;">
+ <div class="tagged" style="margin-bottom: 4px;"><strong>Apertura soci sezione di Trento:</strong> TAG_apertura_soci_trento</div>
+ <div class="tagged"><strong>Apertura per tutti i soci:</strong> TAG_apertura_tutti_soci</div>
+ </div>
+ </div>
+
+ <div class="tagged">
+ TAG_sezione_aggiornamenti
+ </div>
+
+ <div class='footer'>
+ Locandina generata automaticamente (TAG_digest)
+ </div>
+ </div>
+
+</body>
+</html>
