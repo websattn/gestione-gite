@@ -47,6 +47,9 @@ var CONFIG = {
   TEMPLATE_HTML_NAME: "locandina",
   MIN_LUNGHEZZA_DESCRIZIONE: 120, //parole
 
+  // Costanti nella generazione del template
+  NEWSLETTER_TEMPLATE_NAME: "newsletter",
+
   // Nomi delle cartelle in Google Drive
   ROOT_FOLDER: "V_0.3",
   SUB_TEMPLATE: "Template",
@@ -73,7 +76,8 @@ var CONFIG = {
   TITOLO_NOTE: "Note",
 
   // Gemini
-  GEMINI_MODEL: "gemini-3.1-flash-lite",
+  GEMINI_MODEL: "gemini-3.5-flash-lite",
   GEMINI_TEMPERATURE: 0.4,
-  GEMINI_API_KEY_PROPERTY: "GEMINI_API_KEY"
+  GEMINI_API_KEY_PROPERTY: "GEMINI_API_KEY",
+  GEMINI_MAX_OUTPUT_TOKENS: "300"
 };

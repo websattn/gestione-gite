@@ -147,6 +147,7 @@ function generaContesto() {
     console.error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio master");
     throw new Error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio master");
   }
+  //validaIntestazioni(ctx.datiMaster[ctx.coordAttivitaMaster.riga]);
 
   // Recupera i dati nello sheet dei parametri
   console.log("Acquisisco il contenuto del foglio dei parametri nello spreadsheet locale")
@@ -170,6 +171,7 @@ function generaContesto() {
     console.error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio parametri");
     throw new Error("Non trovo la colonna intestata " + CONFIG.COL_NOME_ATTIVITA + " nel foglio parametri");
   }
+  //validaIntestazioni(ctx.datiParametri[ctx.coordAttivitaParametri.riga]);
 
   // Acquisisce il template della locandina
   ctx.templateLocandina = null;
@@ -181,6 +183,28 @@ function generaContesto() {
     throw e;
   }
   return ctx;
+}
+
+/**
+ * Verifica che l'array delle intestazioni sia non vuoto, non contenga
+ * intestazioni vuote e non abbia nomi normalizzati duplicati.
+ */
+function validaIntestazioni(headers) {
+  if (!Array.isArray(headers) || headers.length === 0) {
+    throw new Error("Riga delle intestazioni assente o vuota.");
+  }
+
+  const viste = new Set();
+  headers.forEach((header, idx) => {
+    const key = normalizzaStringa(header);
+    if (!key) {
+      throw new Error(`Intestazione mancante o non valida alla colonna ${idx + 1}.`);
+    }
+    if (viste.has(key)) {
+      throw new Error(`Intestazione duplicata dopo normalizzazione: "${key}" (colonna ${idx + 1}).`);
+    }
+    viste.add(key);
+  });
 }
 
 /**
@@ -213,25 +237,23 @@ function localizzaNomeAttivita(dati) {
 }
 
 /**
- * Legge una riga specifica di un foglio e restituisce un dizionario (oggetto)
- * che associa l'intestazione della colonna (normalizzata) al valore della cella.
- * 
- * @param {Sheet} sheet - L'oggetto Google Sheet da cui leggere.
- * @param {number} rowIndex - L'indice della riga da estrarre (1-based).
- * @return {Object} Un dizionario chiave-valore { [intestazioneNormalizzata]: valore }.
+ * Converte una riga di una matrice dati già letta in memoria in un dizionario
+ * { [intestazioneNormalizzata]: valore }.
+ *
+ * @param {Array<Array<*>>} dati - Matrice completa letta dal foglio (0-based).
+ * @param {{ riga: number, colonna?: number }} coordAttivita - Coordinate di riferimento (riga intestazioni).
+ * @param {number} k - Indice di riga da estrarre in `dati` (0-based).
+ * @return {Object|null} Dizionario chiave-valore oppure null se la riga non è valida/vuota.
  */
 const getRowAsDictionaryFast = (dati, coordAttivita, k) => {
-  // 1. Se la cella chiave nella colonna 'c' della riga 'k' è vuota, restituisce null
-  // if (!dati[k] || !dati[k][coordAttivita.colonna] || String(dati[k][coordAttivita.colonna]).trim() === "") {
-  //  return null;
-  // }
   const headers = dati[coordAttivita.riga];
   const rowValues = dati[k];
-  const rowDict = headers.reduce((acc, header, index) => {
-    acc[normalizzaStringa(header)] = rowValues[index] !== undefined ? rowValues[index] : "";
+
+  return headers.reduce((acc, header, index) => {
+    const key = normalizzaStringa(header);
+    acc[key] = rowValues[index] !== undefined ? rowValues[index] : "";
     return acc;
   }, {});
-  return rowDict;
 };
 
 /**
