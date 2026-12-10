@@ -25,7 +25,7 @@ function getMasterRowAsDictionaryClean(ctx, k) {
   return cleanDict;
 }
 
-function promptGemini (prompt, maxOutputTokens) {
+function promptGemini(prompt, maxOutputTokens) {
   const apiKey = PropertiesService.getScriptProperties().getProperty(CONFIG.GEMINI_API_KEY_PROPERTY);
   if (!apiKey || !apiKey.trim()) {
     throw new Error(`Proprietà mancante: impostare "${CONFIG.GEMINI_API_KEY_PROPERTY}" nelle proprietà dello script.`);
@@ -101,7 +101,7 @@ Regole ferree:
 - Inserisci un separatore nero sopra il box, ad una distanza di 20px
 - Restituisci esclusivamente il codice HTML richiesto, senza alcun testo introduttivo, commento o frase di accompagnamento prima o dopo.
 `; */
-  const istruzioniCorpo = `
+  const promptCorpo = `
 Sei il redattore della newsletter della SAT di Trento.
 Ricevi un oggetto JSON con i dati di un'attività in programma.
 Scrivi una presentazione dell'attività in HTML, che segue questo schema HTML:
@@ -128,13 +128,13 @@ Regole ferree:
 `;
   console.log("Generazione sezione")
   const prompt = [
-    istruzioniCorpo,
+    promptCorpo,
     "",
     "Dati attività (JSON):",
     JSON.stringify(dict, null, 2)
   ].join("\n");
 
-return promptGemini(prompt,2048);
+  return promptGemini(prompt, 2048);
 }
 
 /**
@@ -175,12 +175,17 @@ function assemblaAttivita(ctx, lista) {
  */
 function costruisciNewsletter(ctx, data, attivitaList) {
   const templateHtml = HtmlService.createHtmlOutputFromFile(CONFIG.NEWSLETTER_TEMPLATE_NAME).getContent();
-  const prompt = `
+  const promptIntroduzione = `
+  Sei il redattore delle newsletter della SAT di trento.
+  Ricevi un testo html contenente le descrizione delle attività del mese di ${data.mese}.
+  A partire da questo devi scrivere una breve introduzione, 50 parole circa, salutando i soci e facendo un sommario delle attività.
+  Il testo deve essere fluente, piacevole e non tecnico.
+  Il testo deve essere pronto per essere incorporato come testo in un paragrafo HTML.
+  Il testo non deve contenere alcuna formattazione.
+  Restituisci esclusivamente il codice HTML richiesto, senza alcun testo introduttivo, commento o frase di accompagnamento prima o dopo.
+  Nel saluto ai soci sono concesse argomentazioni sulla stagione, e altro attinente alla cultura alpina del Trentino.
+  Nella descrizione dell'attività attieniti strettamente ai contenuti dell'HTML seguenete:
   `;
-
-  if (!templateHtml.includes("TAG_attivita")) {
-    throw new Error(`Segnaposto "TAG_attivita" non trovato nel template "${CONFIG.NEWSLETTER_TEMPLATE_NAME}".`);
-  }
 
   const intestazioneHtml = `
   <header class="intestazione-newsletter">
@@ -189,12 +194,18 @@ function costruisciNewsletter(ctx, data, attivitaList) {
   <p class="nl-sottotitolo">Attività sociali e serate culturali</p>
   </header>
   `;
-
   const corpoHtml = assemblaAttivita(ctx, attivitaList);
+
+  const prompt = [
+    promptIntroduzione,
+    "\n",
+    corpoHtml
+  ].join("\n");
+  const introduzioneHtml = promptGemini(prompt, 8192);
 
   return templateHtml
     .replaceAll("TAG_intestazione", () => intestazioneHtml)
-    //  .replaceAll("TAG_intro", () => testoIntro)
+    .replaceAll("TAG_introduzione", () => introduzioneHtml)
     .replaceAll("TAG_attivita", () => corpoHtml);
 }
 
@@ -210,7 +221,7 @@ function testNewsletter() {
   const ctx = generaContesto();
   //const dict = getMasterRowAsDictionaryClean(ctx, 169);
   //const voce = generaSEzioneNewsletter(dict);
-  const newsletter = costruisciNewsletter(ctx, {mese: "gennaio", anno: "2026"}, [169, 7, 9]);
+  const newsletter = costruisciNewsletter(ctx, { mese: "gennaio", anno: "2026" }, [169, 7, 9]);
 
   generaPdfNewsletter(newsletter, "provaNewsletter", "1A14UUu5nQWPic22jdFz1UykSrjMh4Pei")
 

@@ -76,7 +76,8 @@ var CONFIG = {
   TITOLO_NOTE: "Note",
 
   // Gemini
-  GEMINI_MODEL: "gemini-3.5-flash-lite",
+  // GEMINI_MODEL: "gemini-3.1-flash-lite",
+   GEMINI_MODEL: "gemini-3.5-flash-lite",
   GEMINI_TEMPERATURE: 0.4,
   GEMINI_API_KEY_PROPERTY: "GEMINI_API_KEY",
   GEMINI_MAX_OUTPUT_TOKENS: "300"
