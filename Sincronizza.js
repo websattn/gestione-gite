@@ -15,7 +15,7 @@ function sincronizzaAttivita(i, ctx) {
   }
   ctx.nomeAttivita = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
   // Se il nome dell'attività nel master è indefinito non elabora la riga
-  if ( !ctx.nomeAttivita ) {
+  if (!ctx.nomeAttivita) {
     console.log("  Questa riga non ha nome dell'attività: non viene trattata");
     return;
   }
@@ -442,15 +442,44 @@ function aggiornaFormIscrizione(ctx) {
  * basandosi sulla riga del foglio Parametri e sui dati aggiornati del Master.
  * 
  * @param {number} localRowIndex - L'indice della riga nel foglio Parametri.
- * @return {string|null} L'ID dell'evento in calendario o null in caso di errore.
+ * @return {true}
  */
 function sincronizzaEventoCalendario(ctx) {
 
-  //var parameterRowDictionary = getRowAsDictionary(ctx.sheetParametri, parameterRowIndex);
-  var nomeAttivita = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
-  //var rowMaster = getRowAsDictionaryByName(ctx.sheetMaster, normalizzaStringa(nomeAttivita));
+  const nomeAttivita = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_NOME_ATTIVITA)];
+  // const titoloEvento = "Escursione: " + nomeAttivita;
+  const titoloEvento = nomeAttivita;
 
-  var titoloEvento = "Escursione: " + nomeAttivita;
+  // Identifica la categoria di appartemenza indicata nel master
+  const rawCategoria = ctx.masterRow && ctx.masterRow.content
+    ? ctx.masterRow.content[normalizzaStringa(CONFIG.COL_CATEGORIA)]
+    : "";
+  const categoria = typeof rawCategoria === "string" ? rawCategoria.trim() : "";
+  
+  // Se non specificata o altri errori segnala e termina con eccezione
+  if (!categoria) {
+    const msg = 'Categoria mancante o non valida nel Master per l\'attività: "' + nomeAttivita + '"';
+    console.error(msg);
+    throw new Error(msg);
+  }
+
+  // Cerca nel dizionario delle categoria il nome del calendario associato
+  // Se non lo trova, segnala e termina con eccezione
+  const calendarId = CALENDARI_CATEGORIA[categoria];
+  if (!calendarId) {
+    const msg = 'Categoria "' + categoria + '" non presente in CALENDARI_CATEGORIA per l\'attività: "' + nomeAttivita + '"';
+    console.error(msg);
+    throw new Error(msg);
+  }
+
+  // Recupera il calendario della categoria
+  // Se non lo trova segnala e termina con eccezione
+  const calendar = CalendarApp.getCalendarById(calendarId);
+  if (!calendar) {
+    const msg = 'Calendario non trovato o non accessibile per la categoria "' + categoria + '"';
+    console.error(msg);
+    throw new Error(msg);
+  }
 
   // Chiavi normalizzate basate sui nomi reali del Master
   var descrizioneMaster = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DESCRIZIONE)];
@@ -470,16 +499,6 @@ function sincronizzaEventoCalendario(ctx) {
     );
   }
 
-  //  var data = ctx.masterRow.content[normalizzaStringa(CONFIG.COL_DATA)];
-
-  // La data deve esistere nel Master e in formato Date
-  //  if (!data) {
-  //    throw new Error("Data mancante nel Master per l'attività '" + nomeAttivita + "'. Impossibile sincronizzare il calendario.");
-  //  }
-  //  if (!(data instanceof Date)) {
-  //    throw new Error("Formato data non valido nel Master per l'attività '" + nomeAttivita);
-  //  }
-
   // 3. Recupera i link utili dal foglio Parametri tramite getParameterByName
   var urlIscrizione = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_ISCRIZIONE)];
   var urlLocandina = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_LOCANDINA)];
@@ -494,12 +513,13 @@ function sincronizzaEventoCalendario(ctx) {
     "----------------------------------------";
 
   // 5 Apri il calendario configurato
+  /*
   const calendar = CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
-  // var calendar=CalendarApp.getDefaultCalendar()
   if (!calendar) {
-    console.log("      Calendario non trovato o non accessibile: " + calendarId);
-    throw new Error("Calendario non trovato o non accessibile: " + calendarId);
+    console.log("      Calendario non trovato o non accessibile: " + CONFIG.CALENDAR_ID);
+    throw new Error("Calendario non trovato o non accessibile: " + CONFIG.CALENDAR_ID);
   }
+*/
 
   // 5. Acquisizione evento calendario dal foglio parametri
   const eventId = ctx.parameterRow.content[normalizzaStringa(CONFIG.COL_CALENDARIO)];
